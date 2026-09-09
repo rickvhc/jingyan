@@ -10,13 +10,23 @@
 
 **正确的路径留下，失败的原因记清。让这一次的尝试，成为下一次的经验。**
 
-Jingyan（经验）是一套本地经验管理工具：通过 **Jingyan Skill**，让智能体把经过验证的方案、可复用代码和失败原因整理成经验；通过 **经验 App**，像管理笔记一样浏览、搜索和整理它们。下次遇到相似任务，先查已有经验，再决定怎么做。
+Jingyan（经验）是一套本地经验管理工具：通过 **Jingyan Skill**，让智能体在技术任务开始前自动查找并复用已有经验，并在你明确要求时，把经过验证的方案、可复用代码和失败原因整理成经验；通过 **经验 App**，像管理笔记一样浏览、搜索和整理它们。
 
 - **做成的，留下来。** 保存有效步骤、关键代码和适用条件，减少重复探索。
 - **走不通的，记清楚。** 不只记录“失败了”，还记录为什么失败、有什么证据、哪些条件下应该跳过这条路。
 - **能复用的，带得走。** 项目经验保存项目专属约定，全局经验保存跨项目方法；完整资源包可以通过 ZIP 在电脑之间转移。
 
 经验是供智能体检索的本地资料，不是模型训练或“永不犯错”的保证。复用前仍需核对版本、环境和适用条件；只有你明确要求总结时才创建经验，更新已有经验也需要明确指定并授权。
+
+### 安装后，自动先查经验再做事
+
+将「经验」Skill 安装到 Codex 并启用后，直接照常提出任务即可，**不需要每次加上“使用经验”或“先查经验”**。按照 Skill 的触发规则，Codex 会在编写代码、排错、安装、配置、设计、代码审查等技术任务开始前，自动检索与当前任务相关的本地经验和 Skill。
+
+- **自动检索与复用。** 先查全局正确经验，再结合当前项目经验；项目里的具体约定优先。找不到适用的正确经验时，才查失败经验，用来排除适用的失败路线。没有相关资料就正常处理任务。
+- **总结和更新需要你明确要求。** 完成任务、解决问题或遇到失败，都不代表允许自动保存经验。只有你要求“总结成经验”时才创建；更新则需要明确指定已有经验并授权。
+- **效果不满意时先确认。** 已采用正确经验但结果不满意时，先询问你是否尝试其他方法；确认后再分析失败经验，避免重复走不合适的路线。
+
+这里的“自动”是 Codex 根据任务与 Skill 描述进行匹配后执行指令，不是后台服务或每条消息前必定运行的强制 Hook；普通闲聊不属于默认触发范围。若没有触发，请检查 Skill 是否已启用并被加载，也可以显式指定 `jingyan`。参见 [OpenAI 的 Skill 调用说明](https://learn.chatgpt.com/docs/build-skills#how-chatgpt-and-codex-use-skills)。
 
 ### 全局经验和项目经验有什么区别？
 
@@ -33,9 +43,9 @@ Jingyan（经验）是一套本地经验管理工具：通过 **Jingyan Skill**�
 
 做任务时，先查适用的全局正确经验，再结合当前项目经验；项目里的具体约定优先于全局通用约定。不会为了当前任务去搜索其他项目的经验。保存时请明确说“总结成全局经验”或“总结成项目经验”；没有指定范围时，智能体会先询问。
 
-### 安装后，你可以这样说
+### 需要总结或更新时，你可以这样说
 
-在已安装「经验」Skill 的智能体对话中，直接提出要求。
+日常任务会按上述规则自动检索；下面的提示词用于主动保存、更新或整理资源，不是每次执行任务前必须输入的命令。
 
 **记住当前项目，保存为项目经验：**
 
@@ -53,7 +63,6 @@ Jingyan（经验）是一套本地经验管理工具：通过 **Jingyan Skill**�
 
 | 你想做什么 | 可以这样说 |
 |---|---|
-| 复用已有经验 | 先查找适用的全局正确经验，再结合当前项目经验完成这个任务；找不到正确经验时，再检查失败经验，排除适用的失败路线。 |
 | 留下成功方案和代码 | 将本次已验证的实现方案总结成全局经验，保留可复用代码、依赖版本和适用条件，去掉项目专属信息与敏感内容。 |
 | 总结这一轮失败 | 总结这一轮的失败经验，保存为项目经验。记录实际尝试、失败原因和证据；原因拿不准时标明不确定性，让我判断。 |
 | 更新指定经验 | 更新《项目结构与开发约定》这条项目经验，补充本次已经验证的变化，保留仍然有效的内容。 |
@@ -254,10 +263,10 @@ your project structure and conventions again in every new conversation?
 
 **Keep what worked. Understand what failed. Give the next task a better starting point.**
 
-Jingyan is a local toolkit for reusable knowledge. The **Jingyan Skill** helps your agent turn verified
-solutions, reusable code, and failure reasons into reference packages. The **Jingyan app** lets you
-browse, search, and organize them like notes. When a similar task comes up, consult that work before
-choosing an approach.
+Jingyan is a local toolkit for reusable knowledge. The **Jingyan Skill** tells your agent to automatically
+find and reuse relevant knowledge before technical tasks, and to capture verified solutions, reusable
+code, and failure reasons only when you explicitly ask. The **Jingyan app** lets you browse, search,
+and organize those packages like notes.
 
 - **Keep successful work.** Preserve effective steps, key code, and the conditions where they apply.
 - **Explain failed approaches.** Record not just what failed, but why, the supporting evidence, and
@@ -268,6 +277,27 @@ choosing an approach.
 These are local references for your agent, not model training or a guarantee against future mistakes.
 Check versions, environments, and applicability before reuse. New entries require an explicit request
 to capture the work; updating an existing entry also requires identifying it and authorizing the change.
+
+### After installation: automatic lookup before technical work
+
+Once the Jingyan Skill is installed and enabled in Codex, ask for work as usual. **You do not need to
+add "use Jingyan" or "search my knowledge first" to every request.** Its trigger rules tell Codex to
+automatically look for relevant local Jingyan entries and Skills before coding, troubleshooting,
+installation, configuration, design, and code review.
+
+- **Automatic lookup and reuse.** Search proven global entries first, then apply the current project's
+  guidance; specific project conventions take precedence. Only when no applicable proven entry matches,
+  consult failed entries to exclude applicable failed routes. Continue normally if nothing relevant exists.
+- **Capture and updates require your explicit request.** Finishing work, fixing a problem, or encountering
+  a failure does not authorize saving knowledge. Creating an entry requires a request to capture the work;
+  updating one requires identifying the existing entry and authorizing the change.
+- **Confirm before changing an unsatisfactory approach.** If a proven entry was used but the result is
+  unsatisfactory, ask whether to try another method before analyzing failed routes and choosing an alternative.
+
+"Automatic" means Codex matches the task to the Skill's description and follows its instructions, not
+a background service or an enforced hook before every message. Ordinary nontechnical chat is outside
+the default trigger scope. If it does not trigger, check that the Skill is enabled and loaded; you can
+also explicitly request `jingyan`. See [OpenAI's Skill invocation documentation](https://learn.chatgpt.com/docs/build-skills#how-chatgpt-and-codex-use-skills).
 
 ### Global or project Jingyan?
 
@@ -290,9 +320,10 @@ project's guidance. Specific project conventions take precedence over general gl
 It does not search other projects' libraries for the task. When capturing work, explicitly ask for
 global or project-level Jingyan; if you leave out the scope, the agent asks first.
 
-### Try it after installation
+### Ask explicitly when you want to capture or update knowledge
 
-In a conversation with an agent that has the Jingyan Skill installed, ask directly.
+Ordinary tasks use the automatic lookup rules above. The prompts below are for explicitly saving,
+updating, or organizing resources, not commands you must enter before every task.
 
 **Remember the current project as project Jingyan:**
 
@@ -312,7 +343,6 @@ Here are more examples. Replace quoted entry titles with the actual names of you
 
 | What you want to do | What to ask |
 |---|---|
-| Reuse existing work | Find applicable proven entries in my global library, then apply this project's narrower guidance to the task. If no proven entry matches, check failed approaches and exclude those that apply. |
 | Preserve a working solution | Capture this verified implementation as global Jingyan. Keep reusable code, dependency versions, and applicability; remove project-specific details and sensitive information. |
 | Capture this round's failures | Summarize this round's failed attempts into project-level Jingyan. Record what was actually tried, why it failed, and the evidence. Flag uncertain causes for me to judge. |
 | Update a specific entry | Update the project entry "Project structure and conventions" with the changes verified in this task, preserving content that still applies. |
