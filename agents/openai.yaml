@@ -1,0 +1,4 @@
+interface:
+  display_name: "Jingyan"
+  short_description: "Reuse local Jingyan from successful and failed work"
+  default_prompt: "Use $jingyan to search proven Jingyan and exclude matching failed routes before this task."
