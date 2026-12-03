@@ -2,6 +2,20 @@ import Darwin
 import Foundation
 
 enum FileLock {
+    static func withExistingSharedLock<T>(at url: URL, body: () throws -> T) throws -> T {
+        let descriptor = url.path.withCString { Darwin.open($0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) }
+        if descriptor < 0, errno == ENOENT { return try body() }
+        guard descriptor >= 0 else { throw InstallerError.lockFailed("cannot open library lock") }
+        defer { Darwin.close(descriptor) }
+        var information = stat()
+        guard fstat(descriptor, &information) == 0, information.st_mode & S_IFMT == S_IFREG,
+              flock(descriptor, LOCK_SH) == 0 else {
+            throw InstallerError.lockFailed("cannot acquire library lock")
+        }
+        defer { flock(descriptor, LOCK_UN) }
+        return try body()
+    }
+
     static func withExclusiveLock<T>(
         at url: URL,
         createParentDirectories: Bool = true,

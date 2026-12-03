@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import plistlib
 import subprocess
 import sys
 import unittest
@@ -171,24 +172,31 @@ class RepositoryLayoutTests(unittest.TestCase):
             REPOSITORY_ROOT / "installer" / "macos" / "scripts" / "build-dmg.sh"
         ).read_text(encoding="utf-8")
 
-        self.assertIn('DMG="$REPO_ROOT/dist/Jingyan-macOS-universal.dmg"', contents)
+        self.assertIn('DMG="$REPO_ROOT/dist/Jingyan-$VERSION-macOS-universal.dmg"', contents)
+        self.assertIn("Print :CFBundleShortVersionString", contents)
+        self.assertIn("installer/macos/Resources/Info.plist", contents)
+        self.assertNotIn("Jingyan-macOS-universal.dmg", contents)
         self.assertNotIn("Jingyan-macOS.dmg", contents)
 
     def test_macos_dmg_verifies_both_architectures_before_packaging(self) -> None:
         contents = (
             REPOSITORY_ROOT / "installer" / "macos" / "scripts" / "build-dmg.sh"
         ).read_text(encoding="utf-8")
-        verification = 'lipo "$APP/Contents/MacOS/JingyanInstallerApp" -verify_arch arm64 x86_64'
+        verification = 'lipo -archs "$APP/Contents/MacOS/JingyanInstallerApp"'
 
         self.assertIn(verification, contents)
         self.assertLess(contents.index('bash "$SCRIPT_DIR/build-app.sh"'), contents.index(verification))
         self.assertLess(contents.index(verification), contents.index("hdiutil create"))
+        self.assertIn('[[ " $architectures " == *" arm64 "* && " $architectures " == *" x86_64 "* ]]', contents)
 
     def test_distribution_guides_use_universal_dmg_name(self) -> None:
+        manifest = REPOSITORY_ROOT / "installer" / "macos" / "Resources" / "Info.plist"
+        version = plistlib.loads(manifest.read_bytes())["CFBundleShortVersionString"]
         for name in ("README.md", "CONTRIBUTING.md", "INSTALL.md"):
             with self.subTest(document=name):
                 contents = (REPOSITORY_ROOT / name).read_text(encoding="utf-8")
-                self.assertIn("Jingyan-macOS-universal.dmg", contents)
+                self.assertIn(f"Jingyan-{version}-macOS-universal.dmg", contents)
+                self.assertNotIn("Jingyan-macOS-universal.dmg", contents)
                 self.assertNotIn("Jingyan-macOS.dmg", contents)
 
 

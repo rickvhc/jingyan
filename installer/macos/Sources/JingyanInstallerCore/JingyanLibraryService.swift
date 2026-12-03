@@ -21,6 +21,26 @@ public struct JingyanLibraryService: Sendable {
 
     public func snapshot(home: URL) throws -> JingyanLibrarySnapshot {
         let canonicalHome = home.standardizedFileURL.resolvingSymlinksInPath()
+        let root = canonicalHome.appendingPathComponent(".jingyan")
+        if try pathKind(at: root) == .directory {
+            return try FileLock.withExistingSharedLock(at: root.appendingPathComponent(".library.lock")) {
+                try snapshotUnlocked(home: canonicalHome)
+            }
+        }
+        return try snapshotUnlocked(home: canonicalHome)
+    }
+
+    /// Read-only recovery view that never reads repository configuration or configured checkouts.
+    public func legacySnapshot(home: URL) throws -> JingyanLibrarySnapshot {
+        let root = home.standardizedFileURL.resolvingSymlinksInPath().appendingPathComponent(".jingyan")
+        let source = JingyanSource(id: "global", kind: .global, name: "Global", root: root,
+                                   available: try sourceAvailable(root))
+        let resources = source.available ? try documents(in: source) : []
+        return JingyanLibrarySnapshot(sources: resources.isEmpty ? [] : [source], documents: resources)
+    }
+
+    private func snapshotUnlocked(home: URL) throws -> JingyanLibrarySnapshot {
+        let canonicalHome = home.standardizedFileURL.resolvingSymlinksInPath()
         let globalRoot = canonicalHome.appendingPathComponent(".jingyan", isDirectory: true)
         var sources = [JingyanSource(
             id: "global",
@@ -30,10 +50,19 @@ public struct JingyanLibraryService: Sendable {
             available: try sourceAvailable(globalRoot)
         )]
         sources.append(contentsOf: try projectSources(globalRoot: globalRoot))
+        let checkout = globalRoot.appendingPathComponent(".library", isDirectory: true)
+        if try pathKind(at: checkout) == .directory,
+           try pathKind(at: checkout.appendingPathComponent(".git")) == .directory {
+            sources.append(JingyanSource(id: "personal", kind: .global, name: "Personal Library",
+                root: checkout, available: true, repositoryID: "local"))
+        }
 
         var resources: [JingyanDocument] = []
         for source in sources where source.available {
             resources.append(contentsOf: try documents(in: source))
+        }
+        if !resources.contains(where: { $0.source.id == "global" }) {
+            sources.removeAll { $0.id == "global" }
         }
         resources.sort { left, right in
             if left.sortDate != right.sortDate {
@@ -108,6 +137,7 @@ public struct JingyanLibraryService: Sendable {
             throw JingyanLibraryError.invalidDocument("select at least one resource to export")
         }
         let selectedArchive = archiveURL.standardizedFileURL
+        if managedRoot(for: selectedArchive) != nil { throw RepositoryError.readOnly(selectedArchive.path) }
         let archiveName = selectedArchive.lastPathComponent
         guard !archiveName.isEmpty,
               !archiveName.hasPrefix("."),
@@ -130,6 +160,7 @@ public struct JingyanLibraryService: Sendable {
         for document in documents {
             try rejectOverlap(document.packageURL, target)
         }
+        try withExportDestinationLock(destinationDirectory) {}
 
         let operationRoot = FileManager.default.temporaryDirectory.appendingPathComponent(
             "jingyan-export-archive-\(UUID().uuidString)",
@@ -150,17 +181,19 @@ public struct JingyanLibraryService: Sendable {
                 withIntermediateDirectories: true
             )
             _ = try exportResources(documents, to: packageRoot)
-            try ZipArchiveTool.create(fromContentsOf: packageRoot, at: stagedArchive)
-            guard try pathKind(at: stagedArchive) == .regularFile else {
-                throw JingyanLibraryError.fileOperation(
-                    "ZIP creation produced no archive: \(target.path)"
-                )
+            return try withExportDestinationLock(destinationDirectory) {
+                try ZipArchiveTool.create(fromContentsOf: packageRoot, at: stagedArchive)
+                guard try pathKind(at: stagedArchive) == .regularFile else {
+                    throw JingyanLibraryError.fileOperation(
+                        "ZIP creation produced no archive: \(target.path)"
+                    )
+                }
+                guard try pathKind(at: target) == .missing else {
+                    throw JingyanLibraryError.alreadyExists(target.path)
+                }
+                try FileManager.default.moveItem(at: stagedArchive, to: target)
+                return target
             }
-            guard try pathKind(at: target) == .missing else {
-                throw JingyanLibraryError.alreadyExists(target.path)
-            }
-            try FileManager.default.moveItem(at: stagedArchive, to: target)
-            return target
         } catch {
             throw libraryError(error, path: target.path)
         }
@@ -199,11 +232,7 @@ public struct JingyanLibraryService: Sendable {
         let packages = try packageURLs.map { packageURL in
             let package = packageURL.standardizedFileURL.resolvingSymlinksInPath()
             let packageName = package.lastPathComponent
-            guard !packageName.isEmpty, !packageName.hasPrefix(".") else {
-                throw JingyanLibraryError.invalidDocument(
-                    "package name must be visible: \(packageName)"
-                )
-            }
+            try validatePackageName(packageName)
             guard try pathKind(at: package) == .directory else {
                 throw JingyanLibraryError.invalidDocument(
                     "import package must be a real directory: \(package.path)"
@@ -227,7 +256,8 @@ public struct JingyanLibraryService: Sendable {
 
         return try withLibraryLock(
             source: source,
-            createParentDirectories: source.kind == .global
+            createParentDirectories: source.kind == .global,
+            writable: true
         ) {
             try prepareSource(source)
             let targets = packageNames.map { packageName in
@@ -239,11 +269,12 @@ public struct JingyanLibraryService: Sendable {
                 source: source,
                 approved: approvedConflicts
             )
-            let stagingRoot = source.root.appendingPathComponent(
+            let transactionRoot = managedRoot(for: source.root) ?? source.root
+            let stagingRoot = transactionRoot.appendingPathComponent(
                 ".jingyan-import-\(UUID().uuidString)",
                 isDirectory: true
             )
-            let backupRoot = source.root.appendingPathComponent(
+            let backupRoot = transactionRoot.appendingPathComponent(
                 ".jingyan-import-backup-\(UUID().uuidString)",
                 isDirectory: true
             )
@@ -385,6 +416,7 @@ public struct JingyanLibraryService: Sendable {
         guard !documents.isEmpty else {
             throw JingyanLibraryError.invalidDocument("select at least one resource to export")
         }
+        if managedRoot(for: destinationDirectory) != nil { throw RepositoryError.readOnly(destinationDirectory.path) }
         for document in documents {
             try requireExistingSource(for: document)
         }
@@ -407,7 +439,10 @@ public struct JingyanLibraryService: Sendable {
             try rejectOverlap(document.packageURL, target)
         }
 
-        return try withLibraryLocks(sources: documents.map(\.source)) {
+        let destinationSource = exportDestinationSource(destination)
+        let sources = documents.map(\.source) + (destinationSource.map { [$0] } ?? [])
+        let writableRoots = destinationSource.map { Set([$0.root.path]) } ?? []
+        return try withLibraryLocks(sources: sources, writableRoots: writableRoots) {
             for (document, target) in zip(documents, targets) {
                 try validateCurrent(document)
                 guard try pathKind(at: target) == .missing else {
@@ -492,7 +527,8 @@ public struct JingyanLibraryService: Sendable {
 
         return try withLibraryLock(
             source: document.source,
-            createParentDirectories: false
+            createParentDirectories: false,
+            writable: true
         ) {
             try validateCurrent(document)
             do {
@@ -533,11 +569,15 @@ public struct JingyanLibraryService: Sendable {
         var seenRoots: Set<String> = []
         var sources: [JingyanSource] = []
         for project in registry.projects {
+            let suppliedRoot = URL(fileURLWithPath: project.root, isDirectory: true)
+            let suppliedSource = suppliedRoot.appendingPathComponent(project.jingyan)
+            if managedRoot(for: suppliedRoot) != nil || managedRoot(for: suppliedSource) != nil { continue }
             let projectRoot = try canonicalProjectRoot(project.root)
             let sourceRoot = try projectSourceRoot(
                 relativePath: project.jingyan,
                 projectRoot: projectRoot
             )
+            guard managedRoot(for: sourceRoot) == nil else { continue }
             guard seenRoots.insert(sourceRoot.path).inserted else { continue }
             let name = project.name.trimmingCharacters(in: .whitespacesAndNewlines)
             sources.append(JingyanSource(
@@ -585,6 +625,12 @@ public struct JingyanLibraryService: Sendable {
         document.source.kind == .global
             && document.resourceType == .skill
             && document.packageName == "jingyan"
+    }
+
+    func validatedDocuments(in package: URL) throws -> [JingyanDocument] {
+        let source = JingyanSource(id: "validation", kind: .global, name: "Validation",
+                                  root: package.deletingLastPathComponent(), available: true)
+        return try document(in: package, source: source).map { [$0] } ?? []
     }
 
     private func document(
@@ -652,6 +698,15 @@ public struct JingyanLibraryService: Sendable {
     }
 
     private func validateCurrent(_ document: JingyanDocument) throws {
+        try validatePackageName(document.packageName)
+        let expectedPackage = document.source.root.appendingPathComponent(document.packageName)
+            .standardizedFileURL
+        let manifestName = document.resourceType == .jingyan ? "JINGYAN.md" : "SKILL.md"
+        guard document.packageURL.standardizedFileURL == expectedPackage,
+              document.manifestURL.standardizedFileURL == expectedPackage.appendingPathComponent(manifestName),
+              expectedPackage.resolvingSymlinksInPath() == expectedPackage else {
+            throw JingyanLibraryError.invalidDocument("resource path escapes its source")
+        }
         guard try pathKind(at: document.packageURL) == .directory,
               try pathKind(at: document.manifestURL) == .regularFile else {
             throw JingyanLibraryError.changedOnDisk(document.manifestURL.path)
@@ -670,8 +725,17 @@ public struct JingyanLibraryService: Sendable {
     private func withLibraryLock<T>(
         source: JingyanSource,
         createParentDirectories: Bool = true,
+        writable: Bool = false,
         body: () throws -> T
     ) throws -> T {
+        try validateManagedSource(source, writable: writable)
+        if let root = managedRoot(for: source.root) {
+            return try FileLock.withExclusiveLock(at: root.appendingPathComponent(".library.lock"),
+                                                  createParentDirectories: false) {
+                try validateManagedSource(source, writable: writable)
+                return try body()
+            }
+        }
         let lock = source.root.appendingPathComponent(".jingyan-ui.lock")
         do {
             return try FileLock.withExclusiveLock(
@@ -688,18 +752,24 @@ public struct JingyanLibraryService: Sendable {
 
     private func withLibraryLocks<T>(
         sources: [JingyanSource],
+        writableRoots: Set<String> = [],
         body: () throws -> T
     ) throws -> T {
         var roots = Set<String>()
         let uniqueSources = sources
             .filter { source in
-                roots.insert(source.root.standardizedFileURL.path).inserted
+                roots.insert(libraryLockKey(source)).inserted
             }
-            .sorted { $0.root.path < $1.root.path }
+            .sorted { libraryLockKey($0) < libraryLockKey($1) }
         return try withLibraryLocks(
-            sources: uniqueSources[...],
-            body: body
-        )
+            sources: uniqueSources[...]
+        ) {
+            // Deduplicate locks, not policy checks: different checkout IDs can share one registry lock.
+            for source in sources {
+                try validateManagedSource(source, writable: writableRoots.contains(source.root.path))
+            }
+            return try body()
+        }
     }
 
     private func withLibraryLocks<T>(
@@ -716,6 +786,61 @@ public struct JingyanLibraryService: Sendable {
                 body: body
             )
         }
+    }
+
+    private func validateManagedSource(_ source: JingyanSource, writable: Bool) throws {
+        let supplied = source.root.standardizedFileURL.path
+        let resolved = source.root.resolvingSymlinksInPath().standardizedFileURL.path
+        guard let root = managedRoot(for: source.root) else {
+            guard source.repositoryID == nil else { throw RepositoryError.unsafePath(source.root.path) }
+            return
+        }
+        let checkout = root.appendingPathComponent(".library")
+        guard supplied == resolved, try pathKind(at: root) == .directory else {
+            throw RepositoryError.unsafePath(source.root.path)
+        }
+        if resolved == checkout.path, source.repositoryID == "local",
+           try pathKind(at: checkout) == .directory,
+           try pathKind(at: checkout.appendingPathComponent(".git")) == .directory {
+            return
+        }
+        if !writable, resolved == root.path, source.repositoryID == nil { return }
+        throw RepositoryError.readOnly(source.id)
+    }
+
+    private func managedRoot(for url: URL) -> URL? {
+        for candidate in [url.standardizedFileURL, url.resolvingSymlinksInPath().standardizedFileURL] {
+            var current = candidate
+            while current.path != "/" && !current.path.isEmpty {
+                if current.lastPathComponent.lowercased() == ".jingyan" { return current }
+                current = current.deletingLastPathComponent()
+            }
+        }
+        return nil
+    }
+
+    private func validatePackageName(_ name: String) throws {
+        guard !name.isEmpty, !name.hasPrefix("."), !name.hasPrefix("-"),
+              !name.contains("/"), !name.contains("\\"), !name.contains(":"),
+              !name.contains(where: { $0.asciiValue.map { $0 < 32 || $0 == 127 } == true }) else {
+            throw RepositoryError.unsafePath("invalid package name")
+        }
+    }
+
+    private func libraryLockKey(_ source: JingyanSource) -> String {
+        managedRoot(for: source.root)?.appendingPathComponent(".library.lock").path
+            ?? source.root.standardizedFileURL.appendingPathComponent(".jingyan-ui.lock").path
+    }
+
+    private func exportDestinationSource(_ directory: URL) -> JingyanSource? {
+        guard managedRoot(for: directory) != nil else { return nil }
+        return JingyanSource(id: "export-destination", kind: .global, name: "Export destination",
+                             root: directory, available: true)
+    }
+
+    private func withExportDestinationLock<T>(_ directory: URL, body: () throws -> T) throws -> T {
+        guard let source = exportDestinationSource(directory) else { return try body() }
+        return try withLibraryLock(source: source, createParentDirectories: false, writable: true, body: body)
     }
 
     private func rollbackCreatedTargets(_ targets: [URL]) -> [String] {
@@ -988,6 +1113,10 @@ public struct JingyanLibraryService: Sendable {
             throw JingyanLibraryError.fileOperation(error.localizedDescription)
         }
         for child in children {
+            let name = child.lastPathComponent.precomposedStringWithCompatibilityMapping.lowercased()
+            if [".git", ".gitmodules", ".git~1", "git~1"].contains(name) {
+                throw JingyanLibraryError.invalidDocument("package contains embedded Git metadata: \(child.path)")
+            }
             // Directory enumeration can expand /var to /private/var on macOS.
             // Build relative paths from entry names so aliases cannot change the hash.
             let relativePath = relativeDirectory.isEmpty
@@ -1053,11 +1182,12 @@ public struct JingyanLibraryService: Sendable {
         return resultingURL as URL
     }
 
-    private func libraryError(_ error: Error, path: String) -> JingyanLibraryError {
+    private func libraryError(_ error: Error, path: String) -> Error {
+        if let repositoryError = error as? RepositoryError { return repositoryError }
         if let libraryError = error as? JingyanLibraryError {
             return libraryError
         }
-        return .fileOperation("\(path): \(error.localizedDescription)")
+        return JingyanLibraryError.fileOperation("\(path): \(error.localizedDescription)")
     }
 }
 

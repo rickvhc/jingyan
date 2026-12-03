@@ -4,6 +4,18 @@ import XCTest
 @testable import JingyanInstallerApp
 
 final class ResourceMarkdownRendererTests: XCTestCase {
+    func testExternalPreviewUsesStyledTextWithoutActiveLinksOrAttachments() {
+        let body = "# Heading\n\n[Follow](https://example.invalid/)\n\n![Image](https://example.invalid/a.png)"
+        let rendered = ResourceMarkdownAttributedRenderer.document(from: body, title: "Package", linksEnabled: false)
+        XCTAssertTrue(rendered.string.contains("Heading"))
+        XCTAssertFalse(rendered.string.contains("# Heading"))
+        let fullRange = NSRange(location: 0, length: rendered.length)
+        rendered.enumerateAttributes(in: fullRange) { attributes, _, _ in
+            XCTAssertNil(attributes[.link])
+            XCTAssertNil(attributes[.attachment])
+        }
+    }
+
     func testParserProducesStyledBlocksWithoutMarkdownMarkers() throws {
         let markdown = """
         # Heading

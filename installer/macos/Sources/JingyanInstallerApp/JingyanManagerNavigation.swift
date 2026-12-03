@@ -8,6 +8,8 @@ enum JingyanManagerDestination: Equatable {
 enum JingyanSettingsSection: String, CaseIterable, Identifiable {
     case general
     case installation
+    case repositories
+    case updates
 
     var id: String { rawValue }
 
@@ -17,6 +19,10 @@ enum JingyanSettingsSection: String, CaseIterable, Identifiable {
             return "settings.general.title"
         case .installation:
             return "settings.installation.title"
+        case .repositories:
+            return "settings.repositories.title"
+        case .updates:
+            return "settings.updates.title"
         }
     }
 
@@ -26,6 +32,10 @@ enum JingyanSettingsSection: String, CaseIterable, Identifiable {
             return "gearshape"
         case .installation:
             return "shippingbox"
+        case .repositories:
+            return "externaldrive.connected.to.line.below"
+        case .updates:
+            return "arrow.down.circle"
         }
     }
 
@@ -35,6 +45,10 @@ enum JingyanSettingsSection: String, CaseIterable, Identifiable {
             return "settings.general.title"
         case .installation:
             return "settings.installation.title"
+        case .repositories:
+            return "settings.repositories.title"
+        case .updates:
+            return "settings.updates.title"
         }
     }
 }

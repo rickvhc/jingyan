@@ -147,6 +147,7 @@ final class JingyanMenuController: NSObject, NSMenuItemValidation {
         let settings = command(text("settings.title") + "…", action: #selector(showSettings(_:)), key: ",")
         settings.target = self
         append(settings, to: menu)
+        add("menu.check_updates", to: menu, action: #selector(checkUpdates(_:)), target: self)
         menu.addItem(.separator())
         let servicesItem = NSMenuItem(title: services.title, action: nil, keyEquivalent: "")
         servicesItem.submenu = services
@@ -268,6 +269,10 @@ final class JingyanMenuController: NSObject, NSMenuItemValidation {
 
     @objc private func showSettings(_ sender: Any?) {
         NotificationCenter.default.post(name: .jingyanSettingsRequested, object: self)
+    }
+
+    @objc private func checkUpdates(_ sender: Any?) {
+        NotificationCenter.default.post(name: .jingyanUpdatesRequested, object: self)
     }
 
     @objc private func importResources(_ sender: Any?) {

@@ -6,9 +6,10 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from hashlib import sha256
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -143,7 +144,14 @@ def discover_packages(root: Path) -> list[ResourcePackage]:
 
     packages: list[ResourcePackage] = []
     for child in sorted(root_path.iterdir(), key=lambda item: item.name):
-        if not child.is_dir() or child.name.startswith("."):
+        if child.name.startswith(".") or child.is_symlink() or not child.is_dir():
+            continue
+        manifests = (child / "JINGYAN.md", child / "SKILL.md")
+        try:
+            modes = [manifest.lstat().st_mode for manifest in manifests if os.path.lexists(manifest)]
+        except OSError:
+            continue
+        if len(modes) != 1 or not stat.S_ISREG(modes[0]):
             continue
         try:
             packages.append(validate_package(child))
@@ -189,9 +197,26 @@ def _atomic_write_json(path: Path, value: dict[str, Any]) -> None:
 
 
 @contextmanager
-def _exclusive_file_lock(path: Path) -> Iterator[None]:
+def _open_lock_file(path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as lock_file:
+    try:
+        existing_mode = path.lstat().st_mode
+    except FileNotFoundError:
+        pass
+    else:
+        if not stat.S_ISREG(existing_mode):
+            raise ValueError("Lock must be a regular file.")
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags | getattr(os, "O_BINARY", 0), 0o600)
+    with os.fdopen(descriptor, "r+b") as lock_file:
+        if not stat.S_ISREG(os.fstat(lock_file.fileno()).st_mode):
+            raise ValueError("Lock must be a regular file.")
+        yield lock_file
+
+
+@contextmanager
+def _exclusive_file_lock(path: Path) -> Iterator[None]:
+    with _open_lock_file(path) as lock_file:
         if os.name == "nt":
             import msvcrt
 
@@ -218,6 +243,30 @@ def _exclusive_file_lock(path: Path) -> Iterator[None]:
 
 def _registry_lock_path(registry_path: Path) -> Path:
     return registry_path.with_name(f"{registry_path.name}.lock")
+
+
+@contextmanager
+def writable_destination_locks(paths: list[Path], library_root: Path, home: Path) -> Iterator[None]:
+    """Use the personal library lock before other locks when writing inside its checkout."""
+    destinations = [path.expanduser().resolve() for path in paths]
+    roots = (library_root.expanduser().resolve(), (home.expanduser() / ".jingyan").resolve())
+    locks = set()
+    for destination in destinations:
+        for path in (destination, *destination.parents):
+            if path.name in (".repositories", ".browse", ".git"):
+                raise ValueError("Cannot write to repository metadata, browsing caches or legacy checkouts.")
+            if path.name == ".library":
+                locks.add(path.parent / ".library.lock")
+        for root in roots:
+            checkout = root / ".library"
+            if checkout == destination or checkout in destination.parents:
+                locks.add(root / ".library.lock")
+    with ExitStack() as stack:
+        for lock in sorted(locks):
+            if lock.is_symlink():
+                raise ValueError("Personal library lock cannot be a symbolic link.")
+            stack.enter_context(_exclusive_file_lock(lock))
+        yield
 
 
 def normalize_language_tag(language: str) -> str:
@@ -280,7 +329,8 @@ def get_capture_language(library_root: Path) -> CaptureLanguageConfig:
 def set_capture_language(library_root: Path, language: str) -> CaptureLanguageConfig:
     normalized = normalize_language_tag(language)
     path = _capture_config_path(library_root)
-    with _exclusive_file_lock(_registry_lock_path(path)):
+    with writable_destination_locks([path], library_root, library_root.parent), \
+            _exclusive_file_lock(_registry_lock_path(path)):
         config, _ = _load_capture_config(path)
         config["capture_language"] = normalized
         _atomic_write_json(path, config)
@@ -302,7 +352,8 @@ def reset_capture_language(library_root: Path) -> CaptureLanguageConfig:
             path=path,
         )
 
-    with _exclusive_file_lock(_registry_lock_path(path)):
+    with writable_destination_locks([path], library_root, library_root.parent), \
+            _exclusive_file_lock(_registry_lock_path(path)):
         config, _ = _load_capture_config(path)
         config.pop("capture_language", None)
         _atomic_write_json(path, config)
@@ -321,7 +372,8 @@ def register_project(project_root: Path, library_root: Path, now: datetime) -> s
         raise ValueError("now must be timezone-aware")
 
     registry_path = Path(library_root).expanduser() / ".projects.json"
-    with _exclusive_file_lock(_registry_lock_path(registry_path)):
+    with writable_destination_locks([registry_path], library_root, library_root.parent), \
+            _exclusive_file_lock(_registry_lock_path(registry_path)):
         registry = _load_json_object(registry_path, {"version": 1, "projects": []})
         projects = registry.get("projects")
         if registry.get("version") != 1 or not isinstance(projects, list):
@@ -491,6 +543,24 @@ def install_skill(
     force: bool,
     now: datetime,
 ) -> InstallResult:
+    target_root = resolve_target_root(agent, scope, home, project_root, custom_root)
+    registry_path = Path(library_root).expanduser() / ".installations.json"
+    with writable_destination_locks([target_root, registry_path], Path(library_root), Path(home)):
+        return _install_skill_unlocked(source, agent, scope, library_root, home, project_root,
+                                       custom_root, force, now)
+
+
+def _install_skill_unlocked(
+    source: Path,
+    agent: str,
+    scope: str,
+    library_root: Path,
+    home: Path,
+    project_root: Path | None,
+    custom_root: Path | None,
+    force: bool,
+    now: datetime,
+) -> InstallResult:
     package = validate_package(Path(source).expanduser().resolve())
     if package.kind != "skill":
         raise ValueError("only a Skill package can be installed")
@@ -571,7 +641,8 @@ def install_skill(
                 status = "updated"
             else:
                 if target.is_symlink() or target.exists():
-                    raise InstallConflictError(f"installation target appeared during installation: {target}")
+                    message = f"installation target appeared during installation: {target}"
+                    raise InstallConflictError(message)
                 os.replace(staging, target)
                 status = "installed"
 
@@ -613,7 +684,7 @@ def _capture_language_payload(state: CaptureLanguageConfig) -> dict[str, Any]:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Configure, validate, register, list, and install flat Jingyan resources.",
+        description="Manage the personal experience library, browse repositories and deploy Skills.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -646,8 +717,14 @@ def _build_parser() -> argparse.ArgumentParser:
     validate_parser.add_argument("path", type=Path)
 
     list_parser = commands.add_parser("list", help="list valid direct resource packages")
-    list_parser.add_argument("root", type=Path, nargs="?")
+    list_parser.add_argument("root", nargs="?")
     list_parser.add_argument("--json", action="store_true", dest="as_json")
+
+    from jingyan_cli_library import add_commands, add_home
+
+    add_home(list_parser)
+    list_parser.add_argument("--project-root", type=Path)
+    add_commands(commands)
 
     register_parser = commands.add_parser(
         "register-project",
@@ -656,22 +733,41 @@ def _build_parser() -> argparse.ArgumentParser:
     register_parser.add_argument("project_root", type=Path, nargs="?")
     register_parser.add_argument("--library-root", type=Path)
 
-    install_parser = commands.add_parser("install", help="copy a validated Skill to an Agent root")
-    install_parser.add_argument("source", type=Path)
-    install_parser.add_argument(
-        "--agent",
-        required=True,
-        choices=("codex", "claude-code", "workbuddy", "codebuddy", "custom"),
-    )
-    install_parser.add_argument("--scope", choices=("user", "project"), default="user")
-    install_parser.add_argument("--project-root", type=Path)
-    install_parser.add_argument("--target-root", type=Path)
-    install_parser.add_argument("--library-root", type=Path)
-    install_parser.add_argument("--force", action="store_true")
+    deploy = commands.add_parser("deploy", help="copy a validated local Skill to an Agent root")
+    install = commands.add_parser("install", help="import explicitly selected packages from a Git repository")
+    for command in (deploy, install):
+        command.add_argument("source")
+        command.add_argument("--agent", required=command is deploy,
+                             choices=("codex", "claude-code", "workbuddy", "codebuddy", "custom"),
+                             help="target Agent (local Skill deployment only)")
+        command.add_argument("--scope", choices=("user", "project"), default="user")
+        command.add_argument("--project-root", type=Path)
+        command.add_argument("--target-root", type=Path)
+        command.add_argument("--force", action="store_true")
+        add_home(command)
+    install.add_argument("--package", action="append", dest="packages")
+    install.add_argument("--revision")
+    install.add_argument("--overwrite", action="append", metavar="NAME=DESTINATION_HASH")
     return parser
 
 
 def _run_command(arguments: argparse.Namespace) -> None:
+    from jingyan_cli_library import external_command, library_command, list_packages, remote_address
+
+    if arguments.command == "library":
+        _print_json(library_command(arguments))
+        return
+    if arguments.command == "browse":
+        external_command(arguments)
+        return
+    if arguments.command == "install" and arguments.agent is None:
+        if remote_address(arguments.source):
+            if arguments.force or arguments.project_root or arguments.target_root or arguments.scope != "user":
+                raise ValueError("Agent deployment options require --agent; use --overwrite for imports.")
+            external_command(arguments)
+            return
+        raise ValueError("Use deploy PATH --agent AGENT for a local Skill, or install URL --package PATH.")
+
     if arguments.command == "config":
         library_root = arguments.library_root or _default_library_root()
         if arguments.config_command == "show":
@@ -698,25 +794,7 @@ def _run_command(arguments: argparse.Namespace) -> None:
         return
 
     if arguments.command == "list":
-        root = (arguments.root or _default_library_root()).expanduser().resolve()
-        packages = discover_packages(root)
-        if arguments.as_json:
-            _print_json(
-                {
-                    "packages": [
-                        {
-                            "kind": package.kind,
-                            "name": package.name,
-                            "path": str(package.path.resolve()),
-                        }
-                        for package in packages
-                    ],
-                    "root": str(root),
-                }
-            )
-        else:
-            for package in packages:
-                print(f"{package.kind}\t{package.name}\t{package.path.resolve()}")
+        list_packages(arguments)
         return
 
     if arguments.command == "register-project":
@@ -730,7 +808,11 @@ def _run_command(arguments: argparse.Namespace) -> None:
         _print_json({"project": str(project), "status": status})
         return
 
-    if arguments.command == "install":
+    if arguments.command in {"deploy", "install"}:
+        if remote_address(arguments.source) or any(
+            getattr(arguments, flag, None) for flag in ("packages", "revision", "overwrite")
+        ):
+            raise ValueError("Use a local Skill path for deployment; repository import does not use --agent.")
         if arguments.agent == "custom" and arguments.target_root is None:
             raise ValueError("--target-root is required for a custom Agent")
         if arguments.agent != "custom" and arguments.target_root is not None:
@@ -739,11 +821,11 @@ def _run_command(arguments: argparse.Namespace) -> None:
         if arguments.scope == "project" and project_root is None:
             project_root = _find_project_root(Path.cwd())
         result = install_skill(
-            source=arguments.source,
+            source=Path(arguments.source),
             agent=arguments.agent,
             scope=arguments.scope,
-            library_root=arguments.library_root or _default_library_root(),
-            home=Path.home(),
+            library_root=arguments.library_root or (arguments.home or Path.home()) / ".jingyan",
+            home=arguments.home or Path.home(),
             project_root=project_root,
             custom_root=arguments.target_root,
             force=arguments.force,
@@ -774,4 +856,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # A filesystem-only list must not create caches alongside the installed Skill.
+    sys.dont_write_bytecode = True
     raise SystemExit(main())

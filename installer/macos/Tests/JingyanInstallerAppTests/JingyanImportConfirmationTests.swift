@@ -7,10 +7,26 @@ import XCTest
 
 @MainActor
 final class JingyanImportConfirmationTests: XCTestCase {
+    func testRepeatedIdenticalImportCreatesNewConfirmationIdentity() async throws {
+        let fixture = try ImportConfirmationFixture()
+        let viewModel = JingyanLibraryViewModel(home: fixture.home)
+        await viewModel.refresh()
+        let source = try XCTUnwrap(viewModel.preferredImportSource)
+        _ = try fixture.package(name: "resource", root: source.root, body: "original")
+        _ = try fixture.package(name: "resource", root: fixture.incoming, body: "incoming")
+        let archive = try fixture.archive()
+        assertFalse(await viewModel.importArchive(from: archive, to: source))
+        let first = try XCTUnwrap(viewModel.pendingImportReplacement)
+        assertFalse(await viewModel.importArchive(from: archive, to: source))
+        let second = try XCTUnwrap(viewModel.pendingImportReplacement)
+        XCTAssertNotEqual(first, second)
+        assertFalse(await viewModel.confirmImportReplacement(first))
+        XCTAssertEqual(viewModel.pendingImportReplacement, second)
+    }
     func testImportSheetUsesOneNeutralSurfaceInLightAndDarkAppearance() async throws {
         let fixture = try ImportConfirmationFixture()
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         let defaultsName = "jingyan-import-appearance-test-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
         defaults.set(JingyanAppLanguage.simplifiedChinese.rawValue, forKey: JingyanAppLanguage.storageKey)
@@ -87,7 +103,7 @@ final class JingyanImportConfirmationTests: XCTestCase {
         ] {
             let fixture = try ImportConfirmationFixture()
             let viewModel = JingyanLibraryViewModel(home: fixture.home)
-            viewModel.refresh()
+            await viewModel.refresh()
             let source = try XCTUnwrap(viewModel.preferredImportSource)
             let original = try fixture.package(name: "resource", root: source.root, body: "original")
             _ = try fixture.package(name: "resource", root: fixture.incoming, body: "incoming")
@@ -119,7 +135,7 @@ final class JingyanImportConfirmationTests: XCTestCase {
             }
             try await Task.sleep(nanoseconds: 100_000_000)
 
-            XCTAssertFalse(viewModel.importArchive(from: archive, to: source))
+            assertFalse(await viewModel.importArchive(from: archive, to: source))
             let initialSheet = try await alertSheet(for: window)
             let initialView = try XCTUnwrap(initialSheet.contentView)
             XCTAssertTrue(textFields(in: initialView).contains { $0.stringValue == alertTitle })
@@ -135,7 +151,7 @@ final class JingyanImportConfirmationTests: XCTestCase {
             XCTAssertEqual(try fixture.attachment(in: original), "original")
             XCTAssertEqual(importedCount, 0)
 
-            XCTAssertFalse(viewModel.importArchive(from: archive, to: source))
+            assertFalse(await viewModel.importArchive(from: archive, to: source))
             let secondSheet = try await alertSheet(for: window)
             let secondView = try XCTUnwrap(secondSheet.contentView)
             let replace = try XCTUnwrap(buttons(in: secondView).first { $0.title == replaceTitle })
@@ -162,7 +178,7 @@ final class JingyanImportConfirmationTests: XCTestCase {
             XCTAssertNil(viewModel.pendingImportReplacement)
 
             try Data("broken archive".utf8).write(to: archive)
-            XCTAssertFalse(viewModel.importArchive(from: archive, to: source))
+            assertFalse(await viewModel.importArchive(from: archive, to: source))
             let errorSheet = try await alertSheet(for: window)
             let errorView = try XCTUnwrap(errorSheet.contentView)
             let bundle = try resourcesBundle()
@@ -183,17 +199,17 @@ final class JingyanImportConfirmationTests: XCTestCase {
         }
     }
 
-    func testDuplicateArchiveWaitsForConfirmationWithoutReportingAGenericError() throws {
+    func testDuplicateArchiveWaitsForConfirmationWithoutReportingAGenericError() async throws {
         let fixture = try ImportConfirmationFixture()
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         let source = try XCTUnwrap(viewModel.preferredImportSource)
         let original = try fixture.package(name: "same-name", root: source.root, body: "original")
         _ = try fixture.package(name: "same-name", root: fixture.incoming, body: "incoming")
         let archive = try fixture.archive()
-        viewModel.refresh()
+        await viewModel.refresh()
 
-        XCTAssertFalse(viewModel.importArchive(from: archive, to: source))
+        assertFalse(await viewModel.importArchive(from: archive, to: source))
 
         XCTAssertNil(viewModel.errorMessage, "Duplicate names must use a confirmation, not a core error")
         XCTAssertEqual(try fixture.attachment(in: original), "original")
@@ -204,10 +220,10 @@ final class JingyanImportConfirmationTests: XCTestCase {
         XCTAssertEqual(request.conflicts.map(\.packageName), ["same-name"])
     }
 
-    func testCancelMixedBatchDoesNotWriteAnyPackageOrClearTheCurrentSelection() throws {
+    func testCancelMixedBatchDoesNotWriteAnyPackageOrClearTheCurrentSelection() async throws {
         let fixture = try ImportConfirmationFixture()
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         let source = try XCTUnwrap(viewModel.preferredImportSource)
         for (name, type) in [("jingyan", JingyanResourceType.jingyan), ("skill", .skill)] {
             _ = try fixture.package(name: name, root: source.root, body: "original", resourceType: type)
@@ -217,10 +233,10 @@ final class JingyanImportConfirmationTests: XCTestCase {
         }
         _ = try fixture.package(name: "new-package", root: fixture.incoming, body: "incoming")
         let archive = try fixture.archive()
-        viewModel.refresh()
+        await viewModel.refresh()
         let selectedIDs = viewModel.selectedDocumentIDs
 
-        XCTAssertFalse(viewModel.importArchive(from: archive, to: source))
+        assertFalse(await viewModel.importArchive(from: archive, to: source))
         XCTAssertEqual(
             viewModel.pendingImportReplacement?.conflicts.map(\.packageName),
             ["jingyan", "skill"]
@@ -236,14 +252,14 @@ final class JingyanImportConfirmationTests: XCTestCase {
         for name in ["jingyan", "skill"] {
             XCTAssertEqual(try fixture.attachment(in: source.root.appendingPathComponent(name)), "original")
         }
-        XCTAssertFalse(viewModel.importArchive(from: archive, to: source))
+        assertFalse(await viewModel.importArchive(from: archive, to: source))
         XCTAssertNotNil(viewModel.pendingImportReplacement, "Cancel must not approve the next import")
     }
 
-    func testCapturedConfirmationReplacesWholeMixedBatchAfterPresentationBindingIsCleared() throws {
+    func testCapturedConfirmationReplacesWholeMixedBatchAfterPresentationBindingIsCleared() async throws {
         let fixture = try ImportConfirmationFixture()
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         let source = try XCTUnwrap(viewModel.preferredImportSource)
         for (name, type) in [("jingyan", JingyanResourceType.jingyan), ("skill", .skill)] {
             let original = try fixture.package(
@@ -256,13 +272,13 @@ final class JingyanImportConfirmationTests: XCTestCase {
         }
         _ = try fixture.package(name: "new-package", root: fixture.incoming, body: "incoming")
         let archive = try fixture.archive()
-        XCTAssertFalse(viewModel.importArchive(from: archive, to: source))
+        assertFalse(await viewModel.importArchive(from: archive, to: source))
         let request = try XCTUnwrap(viewModel.pendingImportReplacement)
 
         // SwiftUI can clear presentation state before it invokes the captured button action.
-        viewModel.cancelImportReplacement()
+        viewModel.dismissImportReplacement()
         viewModel.clearError()
-        XCTAssertTrue(viewModel.confirmImportReplacement(request))
+        assertTrue(await viewModel.confirmImportReplacement(request))
 
         XCTAssertNil(viewModel.pendingImportReplacement)
         XCTAssertNil(viewModel.errorMessage)
@@ -279,19 +295,19 @@ final class JingyanImportConfirmationTests: XCTestCase {
         }
     }
 
-    func testChangedExistingFilesRequestFreshConfirmationInsteadOfReusingOldApproval() throws {
+    func testChangedExistingFilesRequestFreshConfirmationInsteadOfReusingOldApproval() async throws {
         let fixture = try ImportConfirmationFixture()
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         let source = try XCTUnwrap(viewModel.preferredImportSource)
         let original = try fixture.package(name: "resource", root: source.root, body: "original")
         _ = try fixture.package(name: "resource", root: fixture.incoming, body: "incoming")
-        XCTAssertFalse(viewModel.importArchive(from: try fixture.archive(), to: source))
+        assertFalse(await viewModel.importArchive(from: try fixture.archive(), to: source))
         let request = try XCTUnwrap(viewModel.pendingImportReplacement)
         try Data("changed after prompt".utf8).write(to: original.appendingPathComponent("attachment.txt"))
-        viewModel.cancelImportReplacement()
+        viewModel.dismissImportReplacement()
 
-        XCTAssertFalse(viewModel.confirmImportReplacement(request))
+        assertFalse(await viewModel.confirmImportReplacement(request))
 
         let refreshed = try XCTUnwrap(viewModel.pendingImportReplacement)
         XCTAssertNotEqual(refreshed.conflicts, request.conflicts)
@@ -299,68 +315,69 @@ final class JingyanImportConfirmationTests: XCTestCase {
         XCTAssertEqual(refreshed.source, request.source)
         XCTAssertNil(viewModel.errorMessage)
         XCTAssertEqual(try fixture.attachment(in: original), "changed after prompt")
-        XCTAssertTrue(viewModel.confirmImportReplacement(refreshed))
+        assertTrue(await viewModel.confirmImportReplacement(refreshed))
         XCTAssertEqual(try fixture.attachment(in: original), "incoming")
     }
 
-    func testChangedArchiveRequestsFreshConfirmationBeforeReplacing() throws {
+    func testChangedArchiveRequestsFreshConfirmationBeforeReplacing() async throws {
         let fixture = try ImportConfirmationFixture()
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         let source = try XCTUnwrap(viewModel.preferredImportSource)
         let original = try fixture.package(name: "resource", root: source.root, body: "original")
         let incoming = try fixture.package(name: "resource", root: fixture.incoming, body: "incoming")
         let archive = try fixture.archive()
-        XCTAssertFalse(viewModel.importArchive(from: archive, to: source))
+        assertFalse(await viewModel.importArchive(from: archive, to: source))
         let request = try XCTUnwrap(viewModel.pendingImportReplacement)
         try Data("changed ZIP".utf8).write(to: incoming.appendingPathComponent("attachment.txt"))
         try FileManager.default.removeItem(at: archive)
         try ZipArchiveTool.create(fromContentsOf: fixture.incoming, at: archive)
 
-        XCTAssertFalse(viewModel.confirmImportReplacement(request))
+        assertFalse(await viewModel.confirmImportReplacement(request))
 
         let refreshed = try XCTUnwrap(viewModel.pendingImportReplacement)
         XCTAssertNotEqual(refreshed.conflicts, request.conflicts)
         XCTAssertEqual(try fixture.attachment(in: original), "original")
         XCTAssertNil(viewModel.errorMessage)
-        XCTAssertTrue(viewModel.confirmImportReplacement(refreshed))
+        assertTrue(await viewModel.confirmImportReplacement(refreshed))
         XCTAssertEqual(try fixture.attachment(in: original), "changed ZIP")
     }
 
-    func testCapturedConfirmationKeepsTheOriginalSourceEvenAfterAnotherAttempt() throws {
+    func testNewImportAttemptInvalidatesPreviousSourceConfirmation() async throws {
         let fixture = try ImportConfirmationFixture()
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         let source = try XCTUnwrap(viewModel.preferredImportSource)
         let otherHome = fixture.temporary.appendingPathComponent("other-home")
-        let otherSource = try XCTUnwrap(JingyanLibraryService().snapshot(home: otherHome).sources.first)
         let original = try fixture.package(name: "resource", root: source.root, body: "original")
-        let otherOriginal = try fixture.package(name: "resource", root: otherSource.root, body: "other")
+        let otherOriginal = try fixture.package(name: "resource", root: otherHome.appendingPathComponent(".jingyan"),
+                                                body: "other")
+        let otherSource = try XCTUnwrap(JingyanLibraryService().snapshot(home: otherHome).sources.first)
         _ = try fixture.package(name: "resource", root: fixture.incoming, body: "incoming")
         let archive = try fixture.archive()
-        XCTAssertFalse(viewModel.importArchive(from: archive, to: source))
+        assertFalse(await viewModel.importArchive(from: archive, to: source))
         let request = try XCTUnwrap(viewModel.pendingImportReplacement)
-        XCTAssertFalse(viewModel.importArchive(from: archive, to: otherSource))
+        assertFalse(await viewModel.importArchive(from: archive, to: otherSource))
 
-        XCTAssertTrue(viewModel.confirmImportReplacement(request))
+        assertFalse(await viewModel.confirmImportReplacement(request))
 
-        XCTAssertEqual(try fixture.attachment(in: original), "incoming")
+        XCTAssertEqual(try fixture.attachment(in: original), "original")
         XCTAssertEqual(try fixture.attachment(in: otherOriginal), "other")
     }
 
-    func testGenericImportErrorReplacesPendingConfirmationWithoutWriting() throws {
+    func testGenericImportErrorReplacesPendingConfirmationWithoutWriting() async throws {
         let fixture = try ImportConfirmationFixture()
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         let source = try XCTUnwrap(viewModel.preferredImportSource)
         let original = try fixture.package(name: "resource", root: source.root, body: "original")
         _ = try fixture.package(name: "resource", root: fixture.incoming, body: "incoming")
         let archive = try fixture.archive()
-        XCTAssertFalse(viewModel.importArchive(from: archive, to: source))
+        assertFalse(await viewModel.importArchive(from: archive, to: source))
         let request = try XCTUnwrap(viewModel.pendingImportReplacement)
         try Data("broken archive".utf8).write(to: archive)
 
-        XCTAssertFalse(viewModel.confirmImportReplacement(request))
+        assertFalse(await viewModel.confirmImportReplacement(request))
 
         XCTAssertNil(viewModel.pendingImportReplacement)
         XCTAssertNotNil(viewModel.errorMessage)
@@ -369,7 +386,7 @@ final class JingyanImportConfirmationTests: XCTestCase {
         XCTAssertNil(viewModel.errorMessage)
     }
 
-    func testReplacementCopyExistsInActualEnglishAndChineseResources() throws {
+    func testReplacementCopyExistsInActualEnglishAndChineseResources() async throws {
         let bundle = try resourcesBundle()
         let keys = [
             "library.import.replace.title",
@@ -399,16 +416,16 @@ final class JingyanImportConfirmationTests: XCTestCase {
         )
     }
 
-    func testAlertMessagesUseActualConfiguredLanguageAndWholeFolderReplacementCopy() throws {
+    func testAlertMessagesUseActualConfiguredLanguageAndWholeFolderReplacementCopy() async throws {
         let fixture = try ImportConfirmationFixture()
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         let source = try XCTUnwrap(viewModel.preferredImportSource)
         for name in ["first-package", "second-package"] {
             _ = try fixture.package(name: name, root: source.root, body: "original")
             _ = try fixture.package(name: name, root: fixture.incoming, body: "incoming")
         }
-        XCTAssertFalse(viewModel.importArchive(from: try fixture.archive(), to: source))
+        assertFalse(await viewModel.importArchive(from: try fixture.archive(), to: source))
         let alert = JingyanImportAlert.replacement(try XCTUnwrap(viewModel.pendingImportReplacement))
         let bundle = try resourcesBundle()
         let english = alert.message(language: .english, bundle: bundle)
@@ -441,7 +458,7 @@ final class JingyanImportConfirmationTests: XCTestCase {
         XCTAssertTrue(error.message(language: .english, bundle: bundle).contains("Test diagnostic"))
     }
 
-    func testSystemLanguageAndExplicitOverrideResolveActualReplacementResources() throws {
+    func testSystemLanguageAndExplicitOverrideResolveActualReplacementResources() async throws {
         let bundle = try resourcesBundle()
         let keys = [
             "library.import.replace.title", "library.import.replace.message",
@@ -529,7 +546,8 @@ private final class ImportConfirmationFixture {
         )
         home = temporary.appendingPathComponent("home", isDirectory: true)
         incoming = temporary.appendingPathComponent("incoming", isDirectory: true)
-        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".jingyan/.library/.git"),
+                                                withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: incoming, withIntermediateDirectories: true)
     }
 

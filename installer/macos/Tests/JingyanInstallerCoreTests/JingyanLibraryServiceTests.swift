@@ -3,6 +3,7 @@ import XCTest
 @testable import JingyanInstallerCore
 
 final class JingyanLibraryServiceTests: XCTestCase {
+
     func testSnapshotAcceptsFailureJingyanKind() throws {
         let temporary = try TemporaryDirectory()
         let home = temporary.url.appendingPathComponent("home", isDirectory: true)
@@ -233,7 +234,7 @@ final class JingyanLibraryServiceTests: XCTestCase {
     func testDeleteSendsWholeJingyanPackageToTrashOperation() throws {
         let temporary = try TemporaryDirectory()
         let home = temporary.url.appendingPathComponent("home", isDirectory: true)
-        let root = home.appendingPathComponent(".jingyan", isDirectory: true)
+        let root = try personalCheckout(in: home)
         let trashRoot = temporary.url.appendingPathComponent("system-trash", isDirectory: true)
         let manifest = try makeJingyan(
             named: "recoverable-delete",
@@ -270,7 +271,7 @@ final class JingyanLibraryServiceTests: XCTestCase {
     func testDeleteSendsWholeSkillPackageToTrashOperation() throws {
         let temporary = try TemporaryDirectory()
         let home = temporary.url.appendingPathComponent("home", isDirectory: true)
-        let root = home.appendingPathComponent(".jingyan", isDirectory: true)
+        let root = try personalCheckout(in: home)
         let trashRoot = temporary.url.appendingPathComponent("system-trash", isDirectory: true)
         try makeSkill(named: "removable-skill", in: root)
         let service = JingyanLibraryService(trashResource: { package in
@@ -475,7 +476,8 @@ final class JingyanLibraryServiceTests: XCTestCase {
         try createZip(from: incoming, at: archive)
         let home = temporary.url.appendingPathComponent("home", isDirectory: true)
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: home).sources.first)
+        _ = try personalCheckout(in: home)
+        let source = try XCTUnwrap(service.snapshot(home: home).sources.first(where: \.writable))
 
         let imported = try service.importArchive(from: archive, to: source)
 
@@ -611,7 +613,8 @@ final class JingyanLibraryServiceTests: XCTestCase {
             to: manifest.deletingLastPathComponent().appendingPathComponent("example.txt")
         )
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: home).sources.first)
+        _ = try personalCheckout(in: home)
+        let source = try XCTUnwrap(service.snapshot(home: home).sources.first(where: \.writable))
 
         let imported = try service.importResource(
             from: manifest.deletingLastPathComponent(),
@@ -649,7 +652,8 @@ final class JingyanLibraryServiceTests: XCTestCase {
             isDirectory: true
         )
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: home).sources.first)
+        _ = try personalCheckout(in: home)
+        let source = try XCTUnwrap(service.snapshot(home: home).sources.first(where: \.writable))
 
         let imported = try service.importResource(from: package, to: source)
 
@@ -673,7 +677,8 @@ final class JingyanLibraryServiceTests: XCTestCase {
             to: jingyanManifest.deletingLastPathComponent().appendingPathComponent("example.txt")
         )
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: home).sources.first)
+        _ = try personalCheckout(in: home)
+        let source = try XCTUnwrap(service.snapshot(home: home).sources.first(where: \.writable))
         let packages = [
             incomingRoot.appendingPathComponent("batch-import-jingyan", isDirectory: true),
             incomingRoot.appendingPathComponent("batch-import-skill", isDirectory: true),
@@ -709,7 +714,8 @@ final class JingyanLibraryServiceTests: XCTestCase {
         let archive = temporary.url.appendingPathComponent("single-import.zip")
         try createZip(from: incomingRoot, at: archive)
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: home).sources.first)
+        _ = try personalCheckout(in: home)
+        let source = try XCTUnwrap(service.snapshot(home: home).sources.first(where: \.writable))
 
         let imported = try service.importArchive(from: archive, to: source)
 
@@ -739,7 +745,8 @@ final class JingyanLibraryServiceTests: XCTestCase {
         let archive = temporary.url.appendingPathComponent("batch-import.zip")
         try createZip(from: incomingRoot, at: archive)
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: home).sources.first)
+        _ = try personalCheckout(in: home)
+        let source = try XCTUnwrap(service.snapshot(home: home).sources.first(where: \.writable))
 
         let imported = try service.importArchive(from: archive, to: source)
 
@@ -769,7 +776,8 @@ final class JingyanLibraryServiceTests: XCTestCase {
         let archive = temporary.url.appendingPathComponent("invalid-root.zip")
         try createZip(from: incomingRoot, at: archive)
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: home).sources.first)
+        _ = try personalCheckout(in: home)
+        let source = try XCTUnwrap(service.snapshot(home: home).sources.first(where: \.writable))
 
         XCTAssertThrowsError(try service.importArchive(from: archive, to: source)) { error in
             guard case JingyanLibraryError.invalidDocument = error else {
@@ -791,7 +799,8 @@ final class JingyanLibraryServiceTests: XCTestCase {
         )
         try makeSkill(named: "conflicting-package", in: incomingRoot)
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: home).sources.first)
+        _ = try personalCheckout(in: home)
+        let source = try XCTUnwrap(service.snapshot(home: home).sources.first(where: \.writable))
         try makeSkill(named: "conflicting-package", in: source.root)
         let packages = [
             incomingRoot.appendingPathComponent("available-package", isDirectory: true),
@@ -829,7 +838,8 @@ final class JingyanLibraryServiceTests: XCTestCase {
             to: invalidPackage.appendingPathComponent("README.md")
         )
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: home).sources.first)
+        _ = try personalCheckout(in: home)
+        let source = try XCTUnwrap(service.snapshot(home: home).sources.first(where: \.writable))
         let packages = [
             incomingRoot.appendingPathComponent("valid-package", isDirectory: true),
             invalidPackage,
@@ -861,7 +871,8 @@ final class JingyanLibraryServiceTests: XCTestCase {
             withDestinationURL: outside
         )
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: home).sources.first)
+        _ = try personalCheckout(in: home)
+        let source = try XCTUnwrap(service.snapshot(home: home).sources.first(where: \.writable))
 
         XCTAssertThrowsError(
             try service.importResource(

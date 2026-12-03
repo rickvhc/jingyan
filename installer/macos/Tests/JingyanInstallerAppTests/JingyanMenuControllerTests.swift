@@ -39,12 +39,14 @@ final class JingyanMenuControllerTests: XCTestCase {
         XCTAssertNotNil(item(with: "Quit Jingyan"))
         XCTAssertNotNil(item(with: "Settings…"))
         XCTAssertNotNil(item(with: "Copy"))
+        XCTAssertNotNil(item(with: "Check for Updates…"))
 
         controller.update(language: .simplifiedChinese)
         XCTAssertEqual(topLevelTitles(), ["经验", "文件", "编辑", "显示", "资源库", "窗口", "帮助"])
         XCTAssertNotNil(item(with: "退出经验"))
         XCTAssertNotNil(item(with: "设置…"))
         XCTAssertNotNil(item(with: "复制"))
+        XCTAssertNotNil(item(with: "检查更新…"))
         XCTAssertNil(item(with: "Copy"))
 
         controller.update(language: .english)
@@ -60,7 +62,8 @@ final class JingyanMenuControllerTests: XCTestCase {
         defer { fixture.restore() }
         fixture.controller.start(language: .english)
         var received: [Notification.Name] = []
-        let names: [Notification.Name] = [.jingyanSettingsRequested, .jingyanImportRequested, .jingyanRefreshRequested]
+        let names: [Notification.Name] = [.jingyanSettingsRequested, .jingyanImportRequested,
+                                         .jingyanRefreshRequested, .jingyanUpdatesRequested]
         let observers = names.map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { notification in
                 MainActor.assumeIsolated { received.append(notification.name) }
@@ -71,6 +74,7 @@ final class JingyanMenuControllerTests: XCTestCase {
             ("Settings…", ",", NSEvent.ModifierFlags.command),
             ("Import ZIP", "i", [.command, .shift]),
             ("Refresh Library", "r", .command),
+            ("Check for Updates…", "", []),
         ] {
             let command = try XCTUnwrap(item(with: title))
             XCTAssertEqual(command.keyEquivalent, key)

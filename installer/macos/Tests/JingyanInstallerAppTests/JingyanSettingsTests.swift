@@ -47,7 +47,7 @@ final class JingyanSettingsTests: XCTestCase {
     }
 
     func testSettingsExposeGeneralAndInstallationConfigurationGroups() {
-        XCTAssertEqual(JingyanSettingsSection.allCases, [.general, .installation])
+        XCTAssertEqual(JingyanSettingsSection.allCases, [.general, .installation, .repositories, .updates])
     }
 
     func testWindowChromeLetsColumnBackgroundsFillTheTitlebar() {

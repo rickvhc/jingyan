@@ -12,43 +12,58 @@ private enum JingyanManagerMetrics {
 struct JingyanManagerView: View {
     @StateObject private var viewModel: JingyanLibraryViewModel
     @StateObject private var navigation: JingyanManagerNavigation
+    @StateObject private var repositories: RepositoryViewModel
+    @StateObject private var updates: UpdateViewModel
     @StateObject private var titlebarCoordinator = JingyanWorkspaceTitlebarCoordinator()
     @AppStorage(JingyanAppLanguage.storageKey)
     private var language: JingyanAppLanguage = .system
     @State private var importRequest: ImportRequest?
+    @State private var pendingExternalReceipt: PersonalLibraryReceipt?
     @State private var batchSelectionActive = false
     private var localizationBundle = Bundle.main
 
     init() {
         _viewModel = StateObject(wrappedValue: JingyanLibraryViewModel())
         _navigation = StateObject(wrappedValue: JingyanManagerNavigation())
+        _repositories = StateObject(wrappedValue: RepositoryViewModel())
+        _updates = StateObject(wrappedValue: UpdateViewModel())
     }
 
     init(navigation: JingyanManagerNavigation) {
         _viewModel = StateObject(wrappedValue: JingyanLibraryViewModel())
         _navigation = StateObject(wrappedValue: navigation)
+        _repositories = StateObject(wrappedValue: RepositoryViewModel())
+        _updates = StateObject(wrappedValue: UpdateViewModel())
     }
 
     init(viewModel: JingyanLibraryViewModel) {
         _viewModel = StateObject(wrappedValue: viewModel)
         _navigation = StateObject(wrappedValue: JingyanManagerNavigation())
+        _repositories = StateObject(wrappedValue: viewModel.repositories ?? RepositoryViewModel(home: viewModel.home))
+        _updates = StateObject(wrappedValue: UpdateViewModel())
     }
 
     init(
         viewModel: JingyanLibraryViewModel,
         navigation: JingyanManagerNavigation,
+        repositories: RepositoryViewModel? = nil,
+        updates: UpdateViewModel? = nil,
         localizationBundle: Bundle = .main
     ) {
         _viewModel = StateObject(wrappedValue: viewModel)
         _navigation = StateObject(wrappedValue: navigation)
+        _repositories = StateObject(wrappedValue: repositories ?? viewModel.repositories
+                                    ?? RepositoryViewModel(home: viewModel.home))
         self.localizationBundle = localizationBundle
+        _updates = StateObject(wrappedValue: updates ?? UpdateViewModel())
     }
 
     var body: some View {
         NavigationSplitView {
             JingyanSidebar(
                 viewModel: viewModel,
-                navigation: navigation
+                navigation: navigation,
+                updates: updates
             )
                 .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 300)
         } content: {
@@ -101,9 +116,23 @@ struct JingyanManagerView: View {
             enabled: importRequest == nil,
             localizationBundle: localizationBundle
         ))
-        .onAppear {
-            viewModel.refresh()
+        .sheet(isPresented: $repositories.browsePresented, onDismiss: completeExternalImport) {
+            RepositoryBrowserView(model: RepositoryBrowserModel(bridge: repositories.bridge),
+                availableForImport: repositories.snapshot.map { !$0.setupNeeded && $0.gitAvailable } ?? false,
+                onClose: { repositories.browsePresented = false },
+                onImported: {
+                    pendingExternalReceipt = $0
+                    repositories.browsePresented = false
+                },
+                localizationBundle: localizationBundle)
         }
+        .modifier(RepositorySheets(model: repositories, enabled: importRequest == nil && !repositories.browsePresented
+                                   && viewModel.pendingTrash == nil && !viewModel.loading,
+                                   localizationBundle: localizationBundle))
+        .modifier(RepositoryFeedback(model: repositories,
+                                     show: navigation.destination == .library && importRequest == nil,
+                                     localizationBundle: localizationBundle))
+        .task { if viewModel.sources.isEmpty { await viewModel.refresh() } }
         .onChange(of: navigation.destination) { destination in
             guard destination != .library, batchSelectionActive else { return }
             batchSelectionActive = false
@@ -113,15 +142,21 @@ struct JingyanManagerView: View {
             chooseImportPackage()
         }
         .onReceive(NotificationCenter.default.publisher(for: .jingyanRefreshRequested)) { _ in
-            viewModel.refresh()
+            Task { await viewModel.refresh(); await repositories.refresh() }
         }
         .toolbar {
             if navigation.destination == .library {
                 ToolbarItemGroup(placement: .primaryAction) {
+                    Button { repositories.browsePresented = true } label: {
+                        Label("library.browse.title", systemImage: "globe")
+                    }
+                    .help("library.browse.title")
+                    .disabled(viewModel.mutationBlocked)
                     Button(action: chooseImportPackage) {
                         Label("library.import", systemImage: "folder.badge.plus")
                     }
                     .help("library.import")
+                    .disabled(viewModel.mutationBlocked)
 
                     Button(action: toggleBatchSelection) {
                         Label(
@@ -133,7 +168,7 @@ struct JingyanManagerView: View {
                     }
                     .help(batchSelectionActive ? "common.done" : "library.batch_export")
 
-                    Button(action: { viewModel.refresh() }) {
+                    Button(action: { Task { await viewModel.refresh(); await repositories.refresh() } }) {
                         Label("library.refresh", systemImage: "arrow.clockwise")
                     }
                     .help("library.refresh")
@@ -141,6 +176,12 @@ struct JingyanManagerView: View {
                 }
             }
         }
+    }
+
+    private func completeExternalImport() {
+        guard let receipt = pendingExternalReceipt else { return }
+        pendingExternalReceipt = nil
+        Task { await repositories.externalImportCompleted(receipt) }
     }
 
     @ViewBuilder
@@ -154,7 +195,7 @@ struct JingyanManagerView: View {
                 localizationBundle: localizationBundle
             )
         } else {
-            JingyanSettingsSectionList(navigation: navigation)
+            JingyanSettingsSectionList(navigation: navigation, updates: updates)
         }
     }
 
@@ -167,7 +208,7 @@ struct JingyanManagerView: View {
                     exportAction: chooseExportDestinationForSelection
                 )
             } else {
-                JingyanSettingsDetailView(navigation: navigation)
+                JingyanSettingsDetailView(navigation: navigation, repositories: repositories, updates: updates)
             }
         }
         .frame(
@@ -230,15 +271,14 @@ struct JingyanManagerView: View {
         panel.isExtensionHidden = false
         panel.nameFieldStringValue = "jingyan.zip"
         panel.begin { response in
-            guard response == .OK,
-                  let archive = panel.url,
-                  let exported = viewModel.exportSelected(to: archive) else {
-                return
-            }
-            NSWorkspace.shared.activateFileViewerSelecting([exported])
-            if batchSelectionActive {
-                batchSelectionActive = false
-                viewModel.finishBatchSelection()
+            guard response == .OK, let archive = panel.url else { return }
+            Task {
+                guard let exported = await viewModel.exportSelected(to: archive) else { return }
+                NSWorkspace.shared.activateFileViewerSelecting([exported])
+                if batchSelectionActive {
+                    batchSelectionActive = false
+                    viewModel.finishBatchSelection()
+                }
             }
         }
     }
@@ -252,6 +292,7 @@ private struct ImportRequest: Identifiable {
 private struct JingyanSidebar: View {
     @ObservedObject var viewModel: JingyanLibraryViewModel
     @ObservedObject var navigation: JingyanManagerNavigation
+    @ObservedObject var updates: UpdateViewModel
     @AppStorage(JingyanAppLanguage.storageKey)
     private var language: JingyanAppLanguage = .system
     @State private var hoveringSettings = false
@@ -314,10 +355,9 @@ private struct JingyanSidebar: View {
                         .padding(.top, 10)
                     ForEach(viewModel.sources) { source in
                         JingyanSidebarFilterRow(
-                            title: source.kind == .global
-                                ? language.localized("library.sidebar.global")
-                                : source.name,
-                            systemImage: source.kind == .global ? "globe" : "folder",
+                            title: RepositoryPresentation.sourceName(source, language: language),
+                            systemImage: !source.writable ? "lock"
+                                : (source.kind == .global ? "globe" : "folder"),
                             count: viewModel.documentCount(filterID: source.id),
                             available: source.available,
                             selected: selected(source.id),
@@ -341,9 +381,16 @@ private struct JingyanSidebar: View {
 
     private var settingsButton: some View {
         Button {
-            navigation.showSettings()
+            navigation.showSettings(section: updates.updateAvailable ? .updates : nil)
         } label: {
-            Label("settings.title", systemImage: "gearshape")
+            HStack {
+                Label("settings.title", systemImage: "gearshape")
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.down.circle.fill").frame(width: 18)
+                    .opacity(updates.updateAvailable ? 1 : 0)
+                    .help("updates.found").accessibilityLabel(Text("updates.found"))
+                    .accessibilityHidden(!updates.updateAvailable)
+            }
                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                 .padding(.horizontal, 9)
                 .background {
@@ -500,7 +547,8 @@ private struct JingyanListPane: View {
                                                 viewModel.selectDocumentForContextMenu(document)
                                             },
                                             exportAction: exportAction,
-                                            trashAction: trashAction
+                                            trashAction: !viewModel.canMutate(document.source)
+                                                || viewModel.mutationBlocked ? nil : trashAction
                                         )
                                         .accessibilityHidden(true)
                                     }
@@ -646,6 +694,7 @@ private struct JingyanDocumentRow: View {
     let selectionVisible: Bool
 
     @State private var hovering = false
+    @AppStorage(JingyanAppLanguage.storageKey) private var language: JingyanAppLanguage = .system
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -726,7 +775,7 @@ private struct JingyanDocumentRow: View {
                 Text(document.kind)
             }
             Text("·")
-            Text(document.source.name)
+            Text(verbatim: RepositoryPresentation.sourceName(document.source, language: language))
         }
         .foregroundStyle(.secondary)
         .lineLimit(1)
@@ -738,7 +787,7 @@ private struct JingyanDocumentRow: View {
             summary = summary + Text(verbatim: ", \(document.kind)")
         }
         return summary
-            + Text(verbatim: ", \(document.source.name), ")
+            + Text(verbatim: ", \(RepositoryPresentation.sourceName(document.source, language: language)), ")
             + Text(document.sortDate, format: .dateTime.year().month().day())
     }
 
@@ -873,7 +922,7 @@ private struct JingyanReaderPane: View {
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 8) {
-                Text(document.source.name)
+                Text(verbatim: RepositoryPresentation.sourceName(document.source, language: language))
                 Text("·")
                 Text(document.packageName)
                 Text("·")
@@ -901,6 +950,9 @@ private struct JingyanReaderPane: View {
             Button("library.delete", role: .destructive) {
                 trashAction()
             }
+            .disabled(viewModel.mutationBlocked || viewModel.selectedDocuments.contains {
+                !viewModel.canMutate($0.source)
+            })
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)

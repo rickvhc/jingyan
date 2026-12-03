@@ -1,5 +1,11 @@
 import Foundation
 
+func personalCheckout(in home: URL) throws -> URL {
+    let checkout = home.appendingPathComponent(".jingyan/.library", isDirectory: true)
+    try FileManager.default.createDirectory(at: checkout.appendingPathComponent(".git"), withIntermediateDirectories: true)
+    return checkout
+}
+
 final class TemporaryDirectory {
     let url: URL
 

@@ -20,8 +20,15 @@ bash tools/check.sh
 ```bash
 bash installer/macos/scripts/build-dmg.sh
 bash installer/macos/Tests/Packaging/test_app_bundle.sh
-shasum -a 256 dist/Jingyan-macOS-universal.dmg
+shasum -a 256 dist/Jingyan-0.2.0-macOS-universal.dmg
 ```
+
+构建需要本机 Python 3.9+，用于校验和解包 App 自带的两套 Python 3.12。首次构建默认从
+[固定清单](installer/macos/scripts/python-runtime.json) 下载到
+`.build/macos-installer/python-archives/`，每次使用都检查大小和 SHA-256。
+可按清单中的文件名预填这三个归档，并设置 `JINGYAN_PYTHON_OFFLINE=1` 禁止运行时归档下载。
+App 启动不下载 Python，也不依赖系统 Python。许可证和来源见
+[第三方声明](installer/macos/THIRD_PARTY_NOTICES.md)。
 
 构建固定使用本地临时签名，不执行公证或上传，也不读取 `SIGNING_IDENTITY`。
 请勿提交证书、私钥、签名配置、个人经验库、生成产物或调试缓存。
@@ -55,8 +62,15 @@ Build and verify the universal app and DMG:
 ```bash
 bash installer/macos/scripts/build-dmg.sh
 bash installer/macos/Tests/Packaging/test_app_bundle.sh
-shasum -a 256 dist/Jingyan-macOS-universal.dmg
+shasum -a 256 dist/Jingyan-0.2.0-macOS-universal.dmg
 ```
+
+Builds also need Python 3.9+ to verify and unpack the app's two private Python 3.12 runtimes. The
+first build downloads the [pinned archives](installer/macos/scripts/python-runtime.json) to
+`.build/macos-installer/python-archives/`; size and SHA-256 are checked on every use. For offline
+runtime preparation, prefill that cache using the three exact filenames and build with
+`JINGYAN_PYTHON_OFFLINE=1`. The app does not download Python at launch or need system Python.
+See [third-party notices](installer/macos/THIRD_PARTY_NOTICES.md) for provenance and licensing.
 
 The build always uses local ad-hoc signing, ignores `SIGNING_IDENTITY`, and does not notarize or
 upload anything. Do not commit certificates, private keys,

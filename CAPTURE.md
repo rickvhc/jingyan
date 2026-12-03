@@ -12,7 +12,11 @@ Comparison, search, reuse, successful completion, a failed attempt, user feedbac
 
 ## Choose the scope
 
-Use `<project-root>/docs/jingyan/` for project-specific resources and the personal `~/.jingyan/` library for global resources. If the user has not selected a scope, ask once whether to save a global or project resource. Outside a project, offer only global scope. Do not repeat the question after the user selects a scope.
+Use `<project-root>/docs/jingyan/` for project-specific resources and the configured personal library for global resources. If the user has not selected a scope, ask once whether to save a global or project resource. Outside a project, offer only global scope. Do not repeat the question after the user selects a scope.
+
+After global capture is explicitly authorized, read [references/repositories.md](references/repositories.md) and run `python3 <jingyan-skill-root>/scripts/jingyan.py library status`. If setup is needed, `library setup` initializes a local-only checkout without network access; clone from a URL only if requested. Use the returned `checkout` (`~/.jingyan/.library`), not the container, browse cache or legacy flat paths. Do not silently create another checkout or bypass a setup error.
+
+For project scope, retain the selected project root. Do not initialize, stage, commit, or push the project's business Git repository. A path resolving inside the browse cache is never a capture destination.
 
 Keep every package as a direct child of its resource root. Do not add `jingyan/`, `skills/`, or category nesting around user resources. A package must contain exactly one root entrypoint:
 
@@ -144,6 +148,10 @@ Review the routes actually attempted in the requested attempt or round. Group at
 Do not claim that a skipped route failed in the current round when it was excluded from an older failure entry and was not actually attempted. Link the older record when useful. Do not include the eventual successful route as a failure, copy the conversation transcript, or inflate ordinary exploration into reusable failure evidence.
 
 Assemble a new package in a hidden sibling staging directory, validate it, and atomically rename it to a previously nonexistent final directory. Never overwrite an existing package as part of creation.
+
+After validating and saving a global package, run `library record <package-name> --action capture` (or `--action edit` for an authorized update). Report the returned local commit and whether upload succeeded or remains pending. The checkout's Git `origin` supplies the destinations; a changed endpoint revokes prior automatic transfer consent. Pending history, deletions and migration need separate upload review. `library push` previews the actual destination and pending commits; after explicit authorization for that preview, run `library push --token <reviewed-token> --confirm`. A check or update never authorizes upload. Do not automatically run Git commits in the business project.
+
+If a receipt says `committed: true` or `pushed: true` despite a warning, the action is already durable. Preserve saved files and migration backups, report the result, and refresh status. Do not repeat the action or restore originals automatically. Creating or promoting a Skill still does not authorize deploying it.
 
 ## Retain only safe reusable files
 

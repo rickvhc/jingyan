@@ -4,10 +4,20 @@ import SwiftUI
 struct JingyanAppRootView: View {
     @StateObject private var installerViewModel = InstallerViewModel()
     @ObservedObject var navigation: JingyanManagerNavigation
+    @ObservedObject var repositories: RepositoryViewModel
+    @ObservedObject var updates: UpdateViewModel
+    @StateObject private var libraryViewModel: JingyanLibraryViewModel
     @AppStorage("jingyan.installation.onboardingDismissed")
     private var onboardingDismissed = false
     @AppStorage(JingyanAppLanguage.storageKey)
     private var language: JingyanAppLanguage = .system
+
+    init(navigation: JingyanManagerNavigation, repositories: RepositoryViewModel, updates: UpdateViewModel) {
+        self.navigation = navigation
+        self.repositories = repositories
+        self.updates = updates
+        _libraryViewModel = StateObject(wrappedValue: JingyanLibraryViewModel(repositories: repositories))
+    }
 
     var body: some View {
         Group {
@@ -21,7 +31,8 @@ struct JingyanAppRootView: View {
                     continueWithoutInstalling: { onboardingDismissed = true }
                 )
             } else {
-                JingyanManagerView(navigation: navigation)
+                JingyanManagerView(viewModel: libraryViewModel, navigation: navigation,
+                                   repositories: repositories, updates: updates)
             }
         }
         .environment(\.locale, language.locale)
@@ -29,6 +40,13 @@ struct JingyanAppRootView: View {
         .onAppear {
             installerViewModel.refresh()
         }
+        .task {
+            repositories.contentChanged = { [weak library = libraryViewModel] in await library?.refresh() }
+            // Show filesystem-only local content before initialization or startup network work.
+            await libraryViewModel.refresh()
+            await repositories.startup()
+        }
+        .task { await updates.startup() }
     }
 }
 

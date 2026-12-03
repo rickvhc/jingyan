@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
-APP="$REPO_ROOT/dist/Jingyan.app"
+APP="${1:-$REPO_ROOT/dist/Jingyan.app}"
 CONTENTS="$APP/Contents"
 RUNTIME="$CONTENTS/Resources/jingyan"
 SOURCE_RESOURCES="$REPO_ROOT/installer/macos/Resources"
@@ -24,6 +24,9 @@ fail() {
 
 [[ -d "$APP" ]] || fail "app bundle does not exist: $APP"
 [[ -x "$CONTENTS/MacOS/JingyanInstallerApp" ]] || fail "app executable is missing"
+if LC_ALL=C grep -aEq '/Users/|/home/' "$CONTENTS/MacOS/JingyanInstallerApp"; then
+    fail "app executable contains private build-machine paths"
+fi
 [[ -f "$CONTENTS/Info.plist" ]] || fail "Info.plist is missing"
 cmp "$REPO_ROOT/LICENSE" "$CONTENTS/Resources/LICENSE" >/dev/null || \
     fail "bundled app license is missing or differs from the repository license"
@@ -159,9 +162,11 @@ architectures="$(lipo -archs "$CONTENTS/MacOS/JingyanInstallerApp")"
 [[ " $architectures " == *" arm64 "* ]] || fail "app executable is missing arm64"
 [[ " $architectures " == *" x86_64 "* ]] || fail "app executable is missing x86_64"
 
-expected_files=$'CAPTURE.md\nINSTALL.md\nLICENSE\nSKILL.md\nagents/openai.yaml\nscripts/jingyan.py'
+expected_files=$'CAPTURE.md\nINSTALL.md\nLICENSE\nSKILL.md\nagents/openai.yaml\nreferences/repositories.md\nscripts/jingyan\nscripts/jingyan.py\nscripts/jingyan_bridge.py\nscripts/jingyan_cli_library.py\nscripts/jingyan_library.py\nscripts/jingyan_library_browse.py\nscripts/jingyan_library_sync.py\nscripts/jingyan_repository_git.py'
 actual_files="$(cd "$RUNTIME" && find . -type f -print | sed 's#^./##' | LC_ALL=C sort)"
 [[ "$actual_files" == "$expected_files" ]] || fail "embedded runtime allowlist differs:\n$actual_files"
+[[ -z "$(find "$RUNTIME" \( -name __pycache__ -o -name '*.pyc' -o -name '*.pyo' \) -print)" ]] || \
+    fail "embedded runtime contains Python cache or bytecode"
 
 for forbidden in README.md docs tests tools .config.json .codex-plugin plugin.json; do
     [[ ! -e "$RUNTIME/$forbidden" ]] || fail "forbidden runtime content exists: $forbidden"
@@ -176,8 +181,46 @@ if grep -q '^Authority=' <<< "$signature_details"; then
     fail "app must not embed a developer certificate chain"
 fi
 
-if command -v python3 >/dev/null 2>&1; then
-    PYTHONDONTWRITEBYTECODE=1 python3 "$RUNTIME/scripts/jingyan.py" validate "$RUNTIME" >/dev/null
-fi
+[[ -x "$RUNTIME/scripts/jingyan" ]] || fail "CLI launcher must be executable"
+private_runtime="$CONTENTS/Frameworks/Python"
+[[ -L "$private_runtime" && "$(readlink "$private_runtime")" == "../Resources/Python" ]] || \
+    fail "private runtime alias must resolve inside the signed App"
+cmp "$REPO_ROOT/installer/macos/scripts/python-runtime.json" "$private_runtime/Notices/python-runtime.json"
+[[ -f "$private_runtime/Notices/LICENSE" && -f "$private_runtime/Notices/python-licenses.rst" ]] || \
+    fail "upstream notice corpus is missing"
+[[ -f "$private_runtime/THIRD_PARTY_NOTICES.md" ]] || fail "runtime provenance notice is missing"
+mkdir -p "$icon_validation_root/empty-path" "$icon_validation_root/poison"
+printf '%s\n' 'raise RuntimeError("untrusted import")' > "$icon_validation_root/poison/jingyan.py"
+cp "$icon_validation_root/poison/jingyan.py" "$icon_validation_root/poison/sitecustomize.py"
+
+for architecture in arm64 x86_64; do
+    interpreter="$private_runtime/$architecture/bin/python3.12"
+    [[ -x "$interpreter" && "$(lipo -archs "$interpreter")" == "$architecture" ]] || \
+        fail "private interpreter has wrong architecture: $architecture"
+    [[ -f "$private_runtime/$architecture/lib/python3.12/LICENSE.txt" ]] || \
+        fail "CPython license missing: $architecture"
+    minimum="$(xcrun vtool -show-build "$interpreter" | awk '$1 == "minos" {print $2; exit}')"
+    if [[ -z "$minimum" ]]; then
+        minimum="$(xcrun vtool -show-build "$interpreter" | awk '$1 == "version" {print $2; exit}')"
+    fi
+    awk -F. 'NF >= 2 && ($1 < 13 || ($1 == 13 && $2 == 0 && $3 + 0 == 0)) { success=1 }
+        END {exit !success}' <<< "$minimum" || fail "unsupported minimum macOS: $architecture $minimum"
+    codesign --verify --strict "$interpreter" || fail "private interpreter signing failed: $architecture"
+    if ! /usr/bin/arch "-$architecture" /usr/bin/true 2>/dev/null; then
+        echo "SKIP: cannot run $architecture on this host (verified architecture, minimum OS and signature)"
+        continue
+    fi
+    mkdir -p "$icon_validation_root/$architecture"
+    reply="$(
+        cd "$icon_validation_root/poison"
+        printf '{"version":1,"home":"%s","operation":"setup","arguments":{}}\n' "$icon_validation_root/$architecture" |
+            /usr/bin/env -i HOME="$icon_validation_root/$architecture" PATH="$icon_validation_root/empty-path" \
+                PYTHONPATH="$icon_validation_root/poison" /usr/bin/arch "-$architecture" \
+                "$interpreter" -I -S -B "$RUNTIME/scripts/jingyan_bridge.py"
+    )"
+    printf '%s\n' "$reply" | /usr/bin/arch "-$architecture" "$interpreter" -I -S -B -c \
+        'import json, ssl, sys; reply = json.load(sys.stdin); assert reply["ok"] and not reply["result"]["setup_needed"]'
+    echo "PASS: private $architecture Python bridge with no system Python (minimum macOS $minimum)"
+done
 
 echo "PASS: $APP"

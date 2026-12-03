@@ -19,6 +19,7 @@ final class JingyanLibraryViewModel: ObservableObject {
         didSet { normalizeSelectionForVisibleDocuments() }
     }
     @Published private(set) var errorMessage: String?
+    @Published private(set) var repositoryError: RepositoryError?
     @Published private(set) var pendingImportReplacement: JingyanImportReplacementRequest?
     @Published private(set) var pendingTrash: JingyanTrashRequest?
     @Published private(set) var loading = false
@@ -26,16 +27,26 @@ final class JingyanLibraryViewModel: ObservableObject {
     let home: URL
 
     private let service: JingyanLibraryService
+    private let snapshotReader: @Sendable () throws -> JingyanLibrarySnapshot
+    let repositories: RepositoryViewModel?
+    private var issuedImportReplacement: JingyanImportReplacementRequest?
+    private var recoveryReadOnly = false
+    private var refreshTask: Task<Void, Never>?
+    private var refreshRequested = false
     private var selectionAnchorID: String?
     private var documentSelectionExplicitlyCleared = false
     private var issuedTrashRequest: JingyanTrashRequest?
 
     init(
         service: JingyanLibraryService = JingyanLibraryService(),
-        home: URL = FileManager.default.homeDirectoryForCurrentUser
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        repositories: RepositoryViewModel? = nil,
+        snapshotReader: (@Sendable () throws -> JingyanLibrarySnapshot)? = nil
     ) {
         self.service = service
         self.home = home.standardizedFileURL
+        self.repositories = repositories
+        self.snapshotReader = snapshotReader ?? { try service.snapshot(home: home) }
     }
 
     var selectedDocument: JingyanDocument? {
@@ -48,10 +59,26 @@ final class JingyanLibraryViewModel: ObservableObject {
     }
 
     var preferredImportSource: JingyanSource? {
-        sources.first { $0.id == selectedFilterID && $0.available }
-            ?? sources.first { $0.kind == .global && $0.available }
-            ?? sources.first { $0.available }
+        if let project = importSources.first(where: { $0.id == selectedFilterID && $0.kind == .project }) {
+            return project
+        }
+        return importSources.first { $0.repositoryID == "local" }
     }
+
+    var importSources: [JingyanSource] {
+        guard !recoveryReadOnly else { return [] }
+        return sources.filter {
+            $0.available && canMutate($0)
+        }
+    }
+
+    func canMutate(_ source: JingyanSource) -> Bool {
+        guard source.writable, !recoveryReadOnly else { return false }
+        guard source.repositoryID == "local", let repositories else { return true }
+        return repositories.snapshot.map { !$0.setupNeeded && $0.gitAvailable } ?? false
+    }
+
+    var mutationBlocked: Bool { loading || repositories?.controlsBlocked == true }
 
     var filteredDocuments: [JingyanDocument] {
         let categoryDocuments = documents.filter { document in
@@ -110,11 +137,30 @@ final class JingyanLibraryViewModel: ObservableObject {
         }
     }
 
-    func refresh() {
+    func refresh() async {
+        if let refreshTask {
+            refreshRequested = true
+            await refreshTask.value
+            return
+        }
+        guard !loading else { refreshRequested = true; return }
         loading = true
-        defer { loading = false }
+        let task = Task {
+            repeat {
+                refreshRequested = false
+                await refreshOnce()
+            } while refreshRequested
+            refreshTask = nil
+            loading = false
+        }
+        refreshTask = task
+        await task.value
+    }
+
+    private func refreshOnce() async {
         do {
-            let snapshot = try service.snapshot(home: home)
+            let snapshotReader = snapshotReader
+            let snapshot = try await RepositoryViewModel.background { try snapshotReader() }
             let previousDocumentID = selectedDocumentID
             let previousDocumentIDs = selectedDocumentIDs
             sources = snapshot.sources
@@ -127,8 +173,21 @@ final class JingyanLibraryViewModel: ObservableObject {
                 primaryDocumentID: previousDocumentID
             )
             errorMessage = nil
+            repositoryError = nil
+            recoveryReadOnly = false
         } catch {
-            errorMessage = error.localizedDescription
+            present(error)
+            if error is RepositoryError { recoveryReadOnly = true }
+            if documents.isEmpty, error is RepositoryError {
+                recoveryReadOnly = true
+                let service = service
+                let home = home
+                if let fallback = try? await RepositoryViewModel.background({ try service.legacySnapshot(home: home) }) {
+                    sources = fallback.sources
+                    documents = fallback.documents
+                    normalizeSelectionForVisibleDocuments()
+                }
+            }
         }
     }
 
@@ -248,15 +307,34 @@ final class JingyanLibraryViewModel: ObservableObject {
         from archive: URL,
         to source: JingyanSource,
         replacing approvedConflicts: [JingyanImportConflict] = []
-    ) -> Bool {
+    ) async -> Bool {
+        guard !mutationBlocked else { return false }
+        guard repositories?.beginLibraryMutation() != false else { return false }
+        loading = true
+        defer {
+            repositories?.endLibraryMutation()
+            finishLoading()
+        }
         pendingImportReplacement = nil
+        issuedImportReplacement = nil
+        let service = service
+        let home = home
         do {
-            let imported = try service.importArchive(
-                from: archive,
-                to: source,
-                replacing: approvedConflicts
-            )
-            let snapshot = try service.snapshot(home: home)
+            let imported = try await RepositoryViewModel.background {
+                try service.importArchive(from: archive, to: source, replacing: approvedConflicts)
+            }
+            if let repositoryID = source.repositoryID {
+                await repositories?.record(sourceID: repositoryID,
+                                            packageNames: imported.map(\.packageName), action: .import)
+            }
+            let snapshot: JingyanLibrarySnapshot
+            do {
+                snapshot = try await RepositoryViewModel.background { try service.snapshot(home: home) }
+            } catch {
+                // Files are already saved; refresh failure must never imply that import was rolled back.
+                present(error)
+                return true
+            }
             sources = snapshot.sources
             documents = snapshot.documents
             selectedFilterID = source.id
@@ -273,6 +351,7 @@ final class JingyanLibraryViewModel: ObservableObject {
             }
             selectionAnchorID = selectedDocumentID
             errorMessage = nil
+            repositoryError = nil
             return true
         } catch JingyanLibraryError.importConflicts(let conflicts) {
             pendingImportReplacement = JingyanImportReplacementRequest(
@@ -280,17 +359,20 @@ final class JingyanLibraryViewModel: ObservableObject {
                 source: source,
                 conflicts: conflicts
             )
+            issuedImportReplacement = pendingImportReplacement
             errorMessage = nil
             return false
         } catch {
-            errorMessage = error.localizedDescription
+            present(error)
             return false
         }
     }
 
     @discardableResult
-    func confirmImportReplacement(_ request: JingyanImportReplacementRequest) -> Bool {
-        importArchive(
+    func confirmImportReplacement(_ request: JingyanImportReplacementRequest) async -> Bool {
+        guard issuedImportReplacement == request, !mutationBlocked else { return false }
+        issuedImportReplacement = nil
+        return await importArchive(
             from: request.archiveURL,
             to: request.source,
             replacing: request.conflicts
@@ -299,76 +381,121 @@ final class JingyanLibraryViewModel: ObservableObject {
 
     func cancelImportReplacement() {
         pendingImportReplacement = nil
+        issuedImportReplacement = nil
     }
 
+    func dismissImportReplacement() { pendingImportReplacement = nil }
+
     @discardableResult
-    func exportSelected(to archive: URL) -> URL? {
+    func exportSelected(to archive: URL) async -> URL? {
+        guard !loading else { return nil }
         let resources = selectedDocuments
         guard !resources.isEmpty else { return nil }
+        loading = true
+        defer { finishLoading() }
         do {
-            let exported = try service.exportArchive(resources, to: archive)
+            let service = service
+            let exported = try await RepositoryViewModel.background { try service.exportArchive(resources, to: archive) }
             errorMessage = nil
             return exported
         } catch {
-            errorMessage = error.localizedDescription
+            present(error)
             return nil
         }
     }
 
-    func deleteSelected() {
-        guard let selectedDocument else { return }
-        do {
-            _ = try service.delete(selectedDocument)
-            documents.removeAll { $0.id == selectedDocument.id }
-            selectedDocumentIDs.remove(selectedDocument.id)
-            normalizeSelectionForVisibleDocuments()
-            errorMessage = nil
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+    func deleteSelected() async {
+        requestTrashSelection()
+        if let request = pendingTrash { _ = await confirmTrash(request) }
     }
 
     func requestTrashSelection() {
+        guard !mutationBlocked else { return }
         let resources = selectedDocuments
+        guard resources.allSatisfy({ canMutate($0.source) }) else {
+            present(RepositoryError.readOnly(resources.first?.source.name ?? ""))
+            return
+        }
         let request = resources.isEmpty ? nil : JingyanTrashRequest(documents: resources)
         issuedTrashRequest = request
         pendingTrash = request
     }
 
     func cancelTrash() {
-        // SwiftUI may dismiss the alert binding before invoking its captured confirm action.
         pendingTrash = nil
+        issuedTrashRequest = nil
     }
 
+    // Binding dismissal does not revoke the still-captured confirm button action.
+    func dismissTrash() { pendingTrash = nil }
+
     @discardableResult
-    func confirmTrash(_ request: JingyanTrashRequest) -> Bool {
-        guard issuedTrashRequest == request, !request.documents.isEmpty else { return false }
+    func confirmTrash(_ request: JingyanTrashRequest) async -> Bool {
+        guard !mutationBlocked, issuedTrashRequest == request, !request.documents.isEmpty else { return false }
+        guard repositories?.beginLibraryMutation() != false else { return false }
+        loading = true
+        defer {
+            repositories?.endLibraryMutation()
+            finishLoading()
+        }
         issuedTrashRequest = nil
         pendingTrash = nil
 
+        var deletedPackages: [String: [String]] = [:]
         for (index, document) in request.documents.enumerated() {
             do {
-                _ = try service.delete(document)
+                let service = service
+                _ = try await RepositoryViewModel.background { try service.delete(document) }
                 documents.removeAll { $0.id == document.id }
                 selectedDocumentIDs.remove(document.id)
+                if let repositoryID = document.source.repositoryID {
+                    deletedPackages[repositoryID, default: []].append(document.packageName)
+                }
             } catch {
                 let remainingDocuments = request.documents[index...]
                 selectedDocumentIDs = Set(remainingDocuments.map(\.id))
                 selectedDocumentID = remainingDocuments.first?.id
                 selectionAnchorID = selectedDocumentID
                 documentSelectionExplicitlyCleared = false
-                errorMessage = error.localizedDescription
+                present(error)
+                await recordDeletions(deletedPackages)
                 return false
             }
         }
 
         normalizeSelectionForVisibleDocuments()
         errorMessage = nil
+        repositoryError = nil
+        await recordDeletions(deletedPackages)
         return true
+    }
+
+    private func recordDeletions(_ packages: [String: [String]]) async {
+        for (sourceID, names) in packages.sorted(by: { $0.key < $1.key }) {
+            await repositories?.record(sourceID: sourceID, packageNames: names, action: .deletion)
+        }
+    }
+
+    private func present(_ error: Error) {
+        repositoryError = error as? RepositoryError
+        errorMessage = repositoryError == nil ? error.localizedDescription : nil
+    }
+
+    private func finishLoading() {
+        loading = false
+        if refreshRequested {
+            refreshRequested = false
+            Task { await refresh() }
+        }
+    }
+
+    func localizedError(language: JingyanAppLanguage, bundle: Bundle = .main) -> String? {
+        repositoryError.map { RepositoryPresentation.error($0, language: language, bundle: bundle) } ?? errorMessage
     }
 
     func clearError() {
         errorMessage = nil
+        repositoryError = nil
     }
 
     private func validFilter(_ filterID: String) -> Bool {

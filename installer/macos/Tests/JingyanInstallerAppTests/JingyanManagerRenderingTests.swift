@@ -43,7 +43,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         )
     }
 
-    func testSkillSidebarUsesTheSameHammerIconAsResourceRows() throws {
+    func testSkillSidebarUsesTheSameHammerIconAsResourceRows() async throws {
         let source = try String(
             contentsOf: sourceFile(named: "JingyanManagerView.swift"),
             encoding: .utf8
@@ -53,7 +53,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         XCTAssertFalse(source.contains("\"wand.and.stars\""))
     }
 
-    func testManagerSourceIncludesFailureExclusionNotice() throws {
+    func testManagerSourceIncludesFailureExclusionNotice() async throws {
         let source = try String(
             contentsOf: sourceFile(named: "JingyanManagerView.swift"),
             encoding: .utf8
@@ -71,7 +71,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         XCTAssertTrue(source.contains("library.failure_notice.message"))
     }
 
-    func testManagerUsesCardOwnedSelectionAndExplicitBatchControls() throws {
+    func testManagerUsesCardOwnedSelectionAndExplicitBatchControls() async throws {
         let source = try String(
             contentsOf: sourceFile(named: "JingyanManagerView.swift"),
             encoding: .utf8
@@ -86,7 +86,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         XCTAssertTrue(source.contains("viewModel.toggleDocumentSelection(document)"))
     }
 
-    func testDocumentCardsKeepOneHeightOneTitleLineAndUseSingleLayerExportIcons() throws {
+    func testDocumentCardsKeepOneHeightOneTitleLineAndUseSingleLayerExportIcons() async throws {
         let source = try String(
             contentsOf: sourceFile(named: "JingyanManagerView.swift"),
             encoding: .utf8
@@ -112,7 +112,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         XCTAssertTrue(source.contains(".accessibilityValue(accessibilitySummary)"))
     }
 
-    func testDocumentCardDoesNotReserveAHiddenSelectorSlot() throws {
+    func testDocumentCardDoesNotReserveAHiddenSelectorSlot() async throws {
         let source = try String(
             contentsOf: sourceFile(named: "JingyanManagerView.swift"),
             encoding: .utf8
@@ -125,7 +125,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         XCTAssertFalse(rowSource.contains(".opacity(selectionVisible ? 1 : 0)"))
     }
 
-    func testDocumentCardUsesSpacingOnlyAroundVisibleContent() throws {
+    func testDocumentCardUsesSpacingOnlyAroundVisibleContent() async throws {
         let source = try String(
             contentsOf: sourceFile(named: "JingyanManagerView.swift"),
             encoding: .utf8
@@ -157,7 +157,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         XCTAssertFalse(rowSource.contains("Spacer(minLength: 0)"))
     }
 
-    func testImportPickerAcceptsOneZipAndExportUsesSavePanel() throws {
+    func testImportPickerAcceptsOneZipAndExportUsesSavePanel() async throws {
         let managerSource = try String(
             contentsOf: sourceFile(named: "JingyanManagerView.swift"),
             encoding: .utf8
@@ -178,7 +178,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         XCTAssertTrue(sheetSource.contains("viewModel.clearError()"))
     }
 
-    func testExportPickerUsesLowercaseJingyanArchiveNameForEverySelection() throws {
+    func testExportPickerUsesLowercaseJingyanArchiveNameForEverySelection() async throws {
         let source = try String(
             contentsOf: sourceFile(named: "JingyanManagerView.swift"),
             encoding: .utf8
@@ -188,7 +188,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         XCTAssertFalse(source.contains("suggestedExportArchiveName"))
     }
 
-    func testManagerRendersAtMinimumSupportedWindowSize() throws {
+    func testManagerRendersAtMinimumSupportedWindowSize() async throws {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(
             "jingyan-render-tests-\(UUID().uuidString)",
             isDirectory: true
@@ -196,7 +196,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: temporary) }
         let home = temporary.appendingPathComponent("home", isDirectory: true)
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: home).sources.first)
+        let resourceRoot = home.appendingPathComponent(".jingyan", isDirectory: true)
         try makeJingyan(
             packageName: "swiftui-window-layout-stability",
             title: "SwiftUI window layout stability",
@@ -219,17 +219,17 @@ final class JingyanManagerRenderingTests: XCTestCase {
             window.layoutIfNeeded()
             ```
             """,
-            root: source.root
+            root: resourceRoot
         )
         try makeJingyan(
             packageName: "release-workflow",
             title: "Release workflow",
             kind: .workflow,
             body: "# Release workflow",
-            root: source.root
+            root: resourceRoot
         )
         let viewModel = JingyanLibraryViewModel(service: service, home: home)
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.selectFilter(JingyanLibraryViewModel.jingyanFilterID)
         if let stabilityDocument = viewModel.documents.first(
             where: { $0.title == "SwiftUI window layout stability" }
@@ -252,7 +252,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         )
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        await settle(window: window, host: host)
         window.layoutIfNeeded()
         host.layoutSubtreeIfNeeded()
         host.displayIfNeeded()
@@ -273,7 +273,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         }
 
         window.appearance = NSAppearance(named: .darkAqua)
-        settle(window: window, host: host)
+        await settle(window: window, host: host)
         let darkBitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: darkBitmap)
         try assertWorkspaceSurfacesMatch(in: darkBitmap)
@@ -285,7 +285,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         window.orderOut(nil)
     }
 
-    func testSettingsRenderAtMinimumSupportedWindowSize() throws {
+    func testSettingsRenderAtMinimumSupportedWindowSize() async throws {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(
             "jingyan-settings-render-tests-\(UUID().uuidString)",
             isDirectory: true
@@ -314,7 +314,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         )
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        await settle(window: window, host: host)
         window.layoutIfNeeded()
         host.layoutSubtreeIfNeeded()
         host.displayIfNeeded()
@@ -334,20 +334,21 @@ final class JingyanManagerRenderingTests: XCTestCase {
         window.orderOut(nil)
     }
 
-    func testVisibleRowsHandleModifiersAndContextSelectionWithoutMovingCards() throws {
+    func testVisibleRowsHandleModifiersAndContextSelectionWithoutMovingCards() async throws {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(
             "jingyan-selection-render-\(UUID().uuidString)", isDirectory: true
         )
         defer { try? FileManager.default.removeItem(at: temporary) }
         let home = temporary.appendingPathComponent("home", isDirectory: true)
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: home).sources.first)
+        let resourceRoot = home.appendingPathComponent(".jingyan", isDirectory: true)
         for name in ["alpha", "beta", "charlie"] {
             try makeJingyan(
-                packageName: name, title: name, kind: .solution, body: "# \(name)", root: source.root
+                packageName: name, title: name, kind: .solution, body: "# \(name)", root: resourceRoot
             )
         }
         let viewModel = JingyanLibraryViewModel(service: service, home: home)
+        await viewModel.refresh()
         let size = NSSize(width: 900, height: 620)
         let host = NSHostingView(rootView: JingyanManagerView(viewModel: viewModel)
             .frame(width: size.width, height: size.height))
@@ -359,7 +360,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil) }
-        settle(window: window, host: host)
+        await settle(window: window, host: host)
 
         func event(
             _ type: NSEvent.EventType,
@@ -399,7 +400,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
 
         try click(first)
         try click(third, modifiers: .command)
-        settle(window: window, host: host)
+        await settle(window: window, host: host)
         XCTAssertEqual(viewModel.selectedDocumentIDs, [documents[0].id, documents[2].id])
         XCTAssertEqual(first.convert(first.bounds, to: host), originalFrame)
 
@@ -409,11 +410,18 @@ final class JingyanManagerRenderingTests: XCTestCase {
         // Replace only the save-panel boundary; the menu action and ZIP exporter remain real.
         let archive = temporary.appendingPathComponent("context-selection.zip")
         var exported: URL?
-        first.exportAction = { exported = viewModel.exportSelected(to: archive) }
+        let exportFinished = expectation(description: "Context export finished")
+        first.exportAction = {
+            Task {
+                exported = await viewModel.exportSelected(to: archive)
+                exportFinished.fulfill()
+            }
+        }
         let exportItem = try XCTUnwrap(selectedMenu.items.first)
         XCTAssertTrue(NSApplication.shared.sendAction(
             try XCTUnwrap(exportItem.action), to: exportItem.target, from: exportItem
         ))
+        await fulfillment(of: [exportFinished], timeout: 5)
         XCTAssertEqual(exported, archive)
         let extracted = temporary.appendingPathComponent("extracted", isDirectory: true)
         try FileManager.default.createDirectory(at: extracted, withIntermediateDirectories: true)
@@ -439,12 +447,12 @@ final class JingyanManagerRenderingTests: XCTestCase {
         try click(first, modifiers: .shift)
         XCTAssertEqual(viewModel.selectedDocumentIDs, [documents[0].id, documents[1].id])
         window.appearance = NSAppearance(named: .darkAqua)
-        settle(window: window, host: host)
+        await settle(window: window, host: host)
         XCTAssertEqual(first.convert(first.bounds, to: host), originalFrame)
         XCTAssertTrue(renderedRows.allSatisfy { $0.frame.height == 88 })
     }
 
-    func testDocumentCardsUseCompactLayoutAtAccessibilityTextSize() throws {
+    func testDocumentCardsUseCompactLayoutAtAccessibilityTextSize() async throws {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(
             "jingyan-accessibility-render-tests-\(UUID().uuidString)",
             isDirectory: true
@@ -452,16 +460,16 @@ final class JingyanManagerRenderingTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: temporary) }
         let home = temporary.appendingPathComponent("home", isDirectory: true)
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: home).sources.first)
+        let resourceRoot = home.appendingPathComponent(".jingyan", isDirectory: true)
         try makeJingyan(
             packageName: "long-accessibility-title",
             title: "A long jingyan title that needs a compact accessible card layout",
             kind: .solution,
             body: "# Accessible card layout",
-            root: source.root
+            root: resourceRoot
         )
         let viewModel = JingyanLibraryViewModel(service: service, home: home)
-        viewModel.refresh()
+        await viewModel.refresh()
 
         let size = NSSize(width: 900, height: 620)
         let host = NSHostingView(
@@ -478,7 +486,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         )
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
-        settle(window: window, host: host)
+        await settle(window: window, host: host)
 
         let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
@@ -492,7 +500,7 @@ final class JingyanManagerRenderingTests: XCTestCase {
         window.orderOut(nil)
     }
 
-    func testInstallationSettingsKeepSplitViewInsideWindowBounds() throws {
+    func testInstallationSettingsKeepSplitViewInsideWindowBounds() async throws {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(
             "jingyan-installation-layout-tests-\(UUID().uuidString)",
             isDirectory: true
@@ -522,15 +530,15 @@ final class JingyanManagerRenderingTests: XCTestCase {
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
 
-        settle(window: window, host: host)
+        await settle(window: window, host: host)
         assertSplitViewsInsideHost(host)
 
         navigation.settingsSection = .installation
-        settle(window: window, host: host)
+        await settle(window: window, host: host)
         assertSplitViewsInsideHost(host)
 
         navigation.showLibrary()
-        settle(window: window, host: host)
+        await settle(window: window, host: host)
         assertSplitViewsInsideHost(host)
         window.orderOut(nil)
     }
@@ -624,9 +632,11 @@ final class JingyanManagerRenderingTests: XCTestCase {
         )
     }
 
-    private func settle(window: NSWindow, host: NSView) {
+    private func settle(window: NSWindow, host: NSView) async {
         for _ in 0..<8 {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
+            }
             window.layoutIfNeeded()
             host.layoutSubtreeIfNeeded()
         }

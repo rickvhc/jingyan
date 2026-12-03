@@ -2,6 +2,7 @@ import JingyanInstallerCore
 import SwiftUI
 
 struct JingyanImportReplacementRequest: Equatable {
+    let id = UUID()
     let archiveURL: URL
     let source: JingyanSource
     let conflicts: [JingyanImportConflict]
@@ -25,9 +26,7 @@ enum JingyanImportAlert {
     func message(language: JingyanAppLanguage, bundle: Bundle = .main) -> String {
         switch self {
         case .replacement(let request):
-            let sourceName = request.source.kind == .global
-                ? language.localized("library.sidebar.global", bundle: bundle)
-                : request.source.name
+            let sourceName = RepositoryPresentation.sourceName(request.source, language: language, bundle: bundle)
             let packageNames = request.conflicts.map { "• \($0.packageName)" }.joined(separator: "\n")
             return String(
                 format: language.localized("library.import.replace.message", bundle: bundle),
@@ -107,12 +106,18 @@ struct ImportResourceSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Picker(selection: $sourceID) {
-                ForEach(viewModel.sources.filter(\.available)) { source in
+                ForEach(viewModel.importSources) { source in
                     Text(verbatim: sourceTitle(source)).tag(source.id)
                 }
             } label: {
                 Text(verbatim: localized("library.import.location"))
             }
+
+            if viewModel.preferredImportSource == nil {
+                Text(verbatim: localized("repositories.import.unavailable"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if viewModel.loading { ProgressView().controlSize(.small) }
 
             HStack {
                 Spacer()
@@ -122,6 +127,7 @@ struct ImportResourceSheet: View {
                 } label: {
                     Text(verbatim: localized("common.cancel"))
                 }
+                .disabled(viewModel.loading)
                 Button {
                     importArchive()
                 } label: {
@@ -144,7 +150,7 @@ struct ImportResourceSheet: View {
                 get: { importAlert != nil },
                 set: { presented in
                     if !presented {
-                        viewModel.cancelImportReplacement()
+                        viewModel.dismissImportReplacement()
                         viewModel.clearError()
                     }
                 }
@@ -162,7 +168,7 @@ struct ImportResourceSheet: View {
                     // Keep the presented snapshot after SwiftUI clears the alert binding.
                     // Retry after dismissal so changed files can present a fresh confirmation.
                     Task { @MainActor in
-                        if viewModel.confirmImportReplacement(request) {
+                        if await viewModel.confirmImportReplacement(request) {
                             onImported()
                             dismiss()
                         }
@@ -186,25 +192,27 @@ struct ImportResourceSheet: View {
         if let request = viewModel.pendingImportReplacement {
             return .replacement(request)
         }
-        return viewModel.errorMessage.map(JingyanImportAlert.failure)
+        return viewModel.localizedError(language: language, bundle: localizationBundle).map(JingyanImportAlert.failure)
     }
 
     private var canImport: Bool {
-        viewModel.sources.contains { $0.id == sourceID && $0.available }
+        !viewModel.mutationBlocked && viewModel.importSources.contains { $0.id == sourceID }
     }
 
     private func importArchive() {
         guard let source = viewModel.sources.first(where: { $0.id == sourceID }) else {
             return
         }
-        if viewModel.importArchive(from: archiveURL, to: source) {
-            onImported()
-            dismiss()
+        Task {
+            if await viewModel.importArchive(from: archiveURL, to: source) {
+                onImported()
+                dismiss()
+            }
         }
     }
 
     private func sourceTitle(_ source: JingyanSource) -> String {
-        source.kind == .global ? localized("library.sidebar.global") : source.name
+        RepositoryPresentation.sourceName(source, language: language, bundle: localizationBundle)
     }
 
     private func localized(_ key: String) -> String {

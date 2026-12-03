@@ -6,12 +6,12 @@ import XCTest
 
 @MainActor
 final class JingyanLibraryViewModelTests: XCTestCase {
-    func testCommandClickTogglesSelectionAndPlainClickReplacesIt() throws {
+    func testCommandClickTogglesSelectionAndPlainClickReplacesIt() async throws {
         let fixture = try LibraryFixture()
         let first = try fixture.create(title: "Alpha", kind: .solution)
         let second = try fixture.create(title: "Beta", kind: .solution)
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
 
         viewModel.selectDocument(first)
         viewModel.selectDocument(second, modifiers: .command)
@@ -30,13 +30,13 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.selectedDocumentID)
     }
 
-    func testShiftClickUsesStableAnchorAndVisibleSortOrder() throws {
+    func testShiftClickUsesStableAnchorAndVisibleSortOrder() async throws {
         let fixture = try LibraryFixture()
         for title in ["Alpha", "Beta", "Charlie", "Delta", "Echo"] {
             _ = try fixture.create(title: title, kind: .solution)
         }
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         let documents = viewModel.filteredDocuments
 
         viewModel.selectDocument(documents[1])
@@ -56,13 +56,13 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         )
     }
 
-    func testShiftSelectionDropsHiddenAnchorAfterFiltering() throws {
+    func testShiftSelectionDropsHiddenAnchorAfterFiltering() async throws {
         let fixture = try LibraryFixture()
         _ = try fixture.create(title: "Alpha", kind: .workflow)
         _ = try fixture.create(title: "Beta match", kind: .solution)
         _ = try fixture.create(title: "Charlie match", kind: .solution)
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         let hidden = try XCTUnwrap(viewModel.filteredDocuments.first)
         viewModel.selectDocument(hidden)
 
@@ -74,13 +74,13 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.selectedDocumentIDs.contains(hidden.id))
     }
 
-    func testContextMenuPreservesSelectedGroupButSelectsUnselectedRow() throws {
+    func testContextMenuPreservesSelectedGroupButSelectsUnselectedRow() async throws {
         let fixture = try LibraryFixture()
         let first = try fixture.create(title: "Alpha", kind: .solution)
         let second = try fixture.create(title: "Beta", kind: .solution)
         let third = try fixture.create(title: "Charlie", kind: .solution)
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.selectDocuments([first.id, second.id])
 
         viewModel.selectDocumentForContextMenu(second)
@@ -90,26 +90,26 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.selectedDocumentID, third.id)
     }
 
-    func testExplicitlyClearedSelectionStaysEmptyAfterRefresh() throws {
+    func testExplicitlyClearedSelectionStaysEmptyAfterRefresh() async throws {
         let fixture = try LibraryFixture()
         _ = try fixture.create(title: "Alpha", kind: .solution)
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         XCTAssertNotNil(viewModel.selectedDocument)
 
         viewModel.clearDocumentSelection()
-        viewModel.refresh()
+        await viewModel.refresh()
 
         XCTAssertTrue(viewModel.selectedDocumentIDs.isEmpty)
         XCTAssertNil(viewModel.selectedDocument)
     }
 
-    func testExplicitlyClearedSelectionStaysEmptyThroughSearchAndFilters() throws {
+    func testExplicitlyClearedSelectionStaysEmptyThroughSearchAndFilters() async throws {
         let fixture = try LibraryFixture()
         _ = try fixture.create(title: "Alpha", kind: .solution)
         try fixture.createSkill(named: "beta-skill")
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.clearDocumentSelection()
 
         viewModel.searchText = "Alpha"
@@ -122,11 +122,11 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.selectedDocumentID)
     }
 
-    func testFinishingBatchSelectionDoesNotUndoExplicitClear() throws {
+    func testFinishingBatchSelectionDoesNotUndoExplicitClear() async throws {
         let fixture = try LibraryFixture()
         _ = try fixture.create(title: "Alpha", kind: .solution)
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.clearDocumentSelection()
 
         viewModel.finishBatchSelection()
@@ -135,17 +135,17 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.selectedDocumentID)
     }
 
-    func testShiftClickAfterClearAndRefreshStartsANewRange() throws {
+    func testShiftClickAfterClearAndRefreshStartsANewRange() async throws {
         let fixture = try LibraryFixture()
         for title in ["Alpha", "Beta", "Charlie"] {
             _ = try fixture.create(title: title, kind: .solution)
         }
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         let documents = viewModel.filteredDocuments
         viewModel.selectDocument(documents[0])
         viewModel.clearDocumentSelection()
-        viewModel.refresh()
+        await viewModel.refresh()
 
         viewModel.selectDocument(documents[2], modifiers: .shift)
 
@@ -153,29 +153,29 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.selectedDocumentID, documents[2].id)
     }
 
-    func testNativeEmptySelectionAndCommandDeselectionPersistAcrossRefresh() throws {
+    func testNativeEmptySelectionAndCommandDeselectionPersistAcrossRefresh() async throws {
         let fixture = try LibraryFixture()
         let document = try fixture.create(title: "Alpha", kind: .solution)
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.selectDocuments([])
-        viewModel.refresh()
+        await viewModel.refresh()
         XCTAssertNil(viewModel.selectedDocumentID)
 
         viewModel.selectDocument(document)
         viewModel.selectDocument(document, modifiers: .command)
-        viewModel.refresh()
+        await viewModel.refresh()
 
         XCTAssertTrue(viewModel.selectedDocumentIDs.isEmpty)
         XCTAssertNil(viewModel.selectedDocumentID)
     }
 
-    func testExplicitSelectionRestoresAutomaticSelectionWhenFilteredOut() throws {
+    func testExplicitSelectionRestoresAutomaticSelectionWhenFilteredOut() async throws {
         let fixture = try LibraryFixture()
         let first = try fixture.create(title: "Alpha", kind: .solution)
         let second = try fixture.create(title: "Beta", kind: .solution)
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.clearDocumentSelection()
         viewModel.selectDocument(first)
 
@@ -184,11 +184,11 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.selectedDocumentIDs, [second.id])
     }
 
-    func testNaturallyEmptySearchDoesNotSuppressLaterAutomaticSelection() throws {
+    func testNaturallyEmptySearchDoesNotSuppressLaterAutomaticSelection() async throws {
         let fixture = try LibraryFixture()
         let document = try fixture.create(title: "Alpha", kind: .solution)
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.searchText = "no matching resource"
         XCTAssertNil(viewModel.selectedDocumentID)
 
@@ -197,13 +197,13 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.selectedDocumentIDs, [document.id])
     }
 
-    func testRefreshSelectsNewestDocumentAndSearchesRenderedBody() throws {
+    func testRefreshSelectsNewestDocumentAndSearchesRenderedBody() async throws {
         let fixture = try LibraryFixture()
         _ = try fixture.create(title: "Alpha workflow", kind: .workflow)
         _ = try fixture.create(title: "Beta solution", kind: .solution)
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
 
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.searchText = "Beta"
 
         XCTAssertEqual(viewModel.documents.count, 2)
@@ -211,13 +211,13 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.selectedDocument?.markdownBody.contains("---") == true)
     }
 
-    func testResourceTypeFiltersSeparateJingyansAndSkills() throws {
+    func testResourceTypeFiltersSeparateJingyansAndSkills() async throws {
         let fixture = try LibraryFixture()
         _ = try fixture.create(title: "Jingyan note", kind: .solution)
         _ = try fixture.create(title: "Failed route", kind: .failure)
         try fixture.createSkill(named: "workflow-skill")
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
 
         viewModel.selectFilter(JingyanLibraryViewModel.jingyanFilterID)
         XCTAssertEqual(viewModel.filteredDocuments.map(\.resourceType), [.jingyan])
@@ -243,18 +243,18 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.selectedDocument?.title, "workflow-skill")
     }
 
-    func testSearchIncludesFailureReasonMetadata() throws {
+    func testSearchIncludesFailureReasonMetadata() async throws {
         let fixture = try LibraryFixture()
         _ = try fixture.create(title: "Failed route", kind: .failure)
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
 
         viewModel.searchText = "tested route failed"
 
         XCTAssertEqual(viewModel.filteredDocuments.map(\.title), ["Failed route"])
     }
 
-    func testUnknownFailurePresentationRequiresUserJudgment() throws {
+    func testUnknownFailurePresentationRequiresUserJudgment() async throws {
         let fixture = try LibraryFixture()
         let document = try fixture.create(
             title: "Uncertain failed route",
@@ -272,7 +272,7 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertTrue(notice.requiresUserJudgment)
     }
 
-    func testImportSelectsCopiedResourceInRequestedSource() throws {
+    func testImportSelectsCopiedResourceInRequestedSource() async throws {
         let fixture = try LibraryFixture()
         let package = try fixture.incomingJingyan(
             title: "Imported in UI",
@@ -284,10 +284,10 @@ final class JingyanLibraryViewModelTests: XCTestCase {
             at: archive
         )
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
-        let source = try XCTUnwrap(viewModel.sources.first)
+        await viewModel.refresh()
+        let source = try XCTUnwrap(viewModel.preferredImportSource)
 
-        viewModel.importArchive(from: archive, to: source)
+        await viewModel.importArchive(from: archive, to: source)
 
         XCTAssertEqual(viewModel.selectedDocument?.title, "Imported in UI")
         XCTAssertEqual(viewModel.selectedDocument?.kind, "convention")
@@ -295,7 +295,7 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.errorMessage)
     }
 
-    func testBatchImportSelectsEveryImportedResourceInRequestedSource() throws {
+    func testBatchImportSelectsEveryImportedResourceInRequestedSource() async throws {
         let fixture = try LibraryFixture()
         let jingyan = try fixture.incomingJingyan(
             title: "Imported jingyan",
@@ -319,10 +319,10 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         let archive = fixture.temporary.appendingPathComponent("batch-import.zip")
         try ZipArchiveTool.create(fromContentsOf: incomingRoot, at: archive)
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
-        let source = try XCTUnwrap(viewModel.sources.first)
+        await viewModel.refresh()
+        let source = try XCTUnwrap(viewModel.preferredImportSource)
 
-        let imported = viewModel.importArchive(from: archive, to: source)
+        let imported = await viewModel.importArchive(from: archive, to: source)
 
         XCTAssertTrue(imported)
         XCTAssertEqual(viewModel.selectedFilterID, source.id)
@@ -334,7 +334,7 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.errorMessage)
     }
 
-    func testDeleteSelectedMovesPackageAndClearsFilteredSelection() throws {
+    func testDeleteSelectedMovesPackageAndClearsFilteredSelection() async throws {
         let fixture = try LibraryFixture()
         let created = try fixture.create(title: "Alpha delete from UI", kind: .solution)
         _ = try fixture.create(title: "Beta remains", kind: .solution)
@@ -349,10 +349,10 @@ final class JingyanLibraryViewModelTests: XCTestCase {
             return target
         })
         let viewModel = JingyanLibraryViewModel(service: service, home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.searchText = "Alpha"
 
-        viewModel.deleteSelected()
+        await viewModel.deleteSelected()
 
         XCTAssertEqual(viewModel.documents.map(\.title), ["Beta remains"])
         XCTAssertNil(viewModel.selectedDocument)
@@ -365,11 +365,11 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         )
     }
 
-    func testRequestingAndCancelingTrashLeavesPackagesAndSelectionUnchanged() throws {
+    func testRequestingAndCancelingTrashLeavesPackagesAndSelectionUnchanged() async throws {
         let fixture = try LibraryFixture()
         let document = try fixture.create(title: "Alpha", kind: .solution)
         let viewModel = JingyanLibraryViewModel(service: fixture.trashService(), home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
 
         viewModel.requestTrashSelection()
         let request = try XCTUnwrap(viewModel.pendingTrash)
@@ -384,11 +384,11 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.trashRoot.path))
     }
 
-    func testTrashRequestWithNoSelectionDoesNotTargetAnyResource() throws {
+    func testTrashRequestWithNoSelectionDoesNotTargetAnyResource() async throws {
         let fixture = try LibraryFixture()
         _ = try fixture.create(title: "Alpha", kind: .solution)
         let viewModel = JingyanLibraryViewModel(service: fixture.trashService(), home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.clearDocumentSelection()
 
         viewModel.requestTrashSelection()
@@ -398,19 +398,19 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.trashRoot.path))
     }
 
-    func testConfirmTrashUsesCapturedResourcesAfterSelectionAndPresentationChange() throws {
+    func testConfirmTrashUsesCapturedResourcesAfterSelectionAndPresentationChange() async throws {
         let fixture = try LibraryFixture()
         let first = try fixture.create(title: "Alpha", kind: .solution)
         let second = try fixture.create(title: "Beta", kind: .solution)
         let viewModel = JingyanLibraryViewModel(service: fixture.trashService(), home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.selectDocument(first)
         viewModel.requestTrashSelection()
         let request = try XCTUnwrap(viewModel.pendingTrash)
         viewModel.selectDocument(second)
-        viewModel.cancelTrash()
+        viewModel.dismissTrash()
 
-        XCTAssertTrue(viewModel.confirmTrash(request))
+        assertTrue(await viewModel.confirmTrash(request))
 
         XCTAssertEqual(viewModel.documents.map(\.id), [second.id])
         XCTAssertEqual(viewModel.selectedDocumentIDs, [second.id])
@@ -420,18 +420,18 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.errorMessage)
     }
 
-    func testConfirmTrashMovesMixedJingyanAndSkillSelection() throws {
+    func testConfirmTrashMovesMixedJingyanAndSkillSelection() async throws {
         let fixture = try LibraryFixture()
         _ = try fixture.create(title: "Alpha", kind: .solution)
         try fixture.createSkill(named: "beta-skill")
         let viewModel = JingyanLibraryViewModel(service: fixture.trashService(), home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.selectAllFilteredDocuments()
         viewModel.requestTrashSelection()
         let request = try XCTUnwrap(viewModel.pendingTrash)
         XCTAssertEqual(Set(request.documents.map(\.resourceType)), [.jingyan, .skill])
 
-        XCTAssertTrue(viewModel.confirmTrash(request))
+        assertTrue(await viewModel.confirmTrash(request))
 
         XCTAssertTrue(viewModel.documents.isEmpty)
         XCTAssertTrue(viewModel.selectedDocumentIDs.isEmpty)
@@ -444,20 +444,20 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         }
     }
 
-    func testPartialTrashFailureRemovesCompletedRowsAndRetainsRemainingSelection() throws {
+    func testPartialTrashFailureRemovesCompletedRowsAndRetainsRemainingSelection() async throws {
         let fixture = try LibraryFixture()
         let first = try fixture.create(title: "Alpha", kind: .solution)
         let second = try fixture.create(title: "Beta", kind: .solution)
         let third = try fixture.create(title: "Charlie", kind: .solution)
         let service = fixture.trashService(failingPackageName: second.packageName)
         let viewModel = JingyanLibraryViewModel(service: service, home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.selectAllFilteredDocuments()
         viewModel.requestTrashSelection()
         let request = try XCTUnwrap(viewModel.pendingTrash)
         XCTAssertEqual(request.documents.map(\.id), [first.id, second.id, third.id])
 
-        XCTAssertFalse(viewModel.confirmTrash(request))
+        assertFalse(await viewModel.confirmTrash(request))
 
         XCTAssertEqual(viewModel.documents.map(\.id), [second.id, third.id])
         XCTAssertEqual(viewModel.selectedDocumentIDs, [second.id, third.id])
@@ -470,29 +470,29 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.pendingTrash)
     }
 
-    func testConfirmedTrashRequestCannotDeleteSameResourceAgainAfterRestoration() throws {
+    func testConfirmedTrashRequestCannotDeleteSameResourceAgainAfterRestoration() async throws {
         let fixture = try LibraryFixture()
         let document = try fixture.create(title: "Alpha", kind: .solution)
         let viewModel = JingyanLibraryViewModel(service: fixture.trashService(), home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.requestTrashSelection()
         let request = try XCTUnwrap(viewModel.pendingTrash)
-        XCTAssertTrue(viewModel.confirmTrash(request))
+        assertTrue(await viewModel.confirmTrash(request))
         try FileManager.default.moveItem(at: fixture.trashedPackage(document), to: document.packageURL)
-        viewModel.refresh()
+        await viewModel.refresh()
 
-        XCTAssertFalse(viewModel.confirmTrash(request))
+        assertFalse(await viewModel.confirmTrash(request))
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: document.packageURL.path))
         XCTAssertEqual(viewModel.documents.map(\.id), [document.id])
     }
 
-    func testNewTrashRequestInvalidatesPreviousRequest() throws {
+    func testNewTrashRequestInvalidatesPreviousRequest() async throws {
         let fixture = try LibraryFixture()
         let first = try fixture.create(title: "Alpha", kind: .solution)
         let second = try fixture.create(title: "Beta", kind: .solution)
         let viewModel = JingyanLibraryViewModel(service: fixture.trashService(), home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.selectDocument(first)
         viewModel.requestTrashSelection()
         let firstRequest = try XCTUnwrap(viewModel.pendingTrash)
@@ -500,26 +500,26 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         viewModel.requestTrashSelection()
         let secondRequest = try XCTUnwrap(viewModel.pendingTrash)
 
-        XCTAssertFalse(viewModel.confirmTrash(firstRequest))
+        assertFalse(await viewModel.confirmTrash(firstRequest))
         XCTAssertEqual(viewModel.pendingTrash, secondRequest)
-        XCTAssertTrue(viewModel.confirmTrash(secondRequest))
+        assertTrue(await viewModel.confirmTrash(secondRequest))
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: first.packageURL.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: second.packageURL.path))
     }
 
-    func testChangedCapturedManifestFailsValidationWithoutTrashingIt() throws {
+    func testChangedCapturedManifestFailsValidationWithoutTrashingIt() async throws {
         let fixture = try LibraryFixture()
         let document = try fixture.create(title: "Alpha", kind: .solution)
         let viewModel = JingyanLibraryViewModel(service: fixture.trashService(), home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         viewModel.requestTrashSelection()
         let request = try XCTUnwrap(viewModel.pendingTrash)
         var contents = try Data(contentsOf: document.manifestURL)
         contents.append(Data("\nChanged after confirmation opened.\n".utf8))
         try contents.write(to: document.manifestURL)
 
-        XCTAssertFalse(viewModel.confirmTrash(request))
+        assertFalse(await viewModel.confirmTrash(request))
 
         XCTAssertNotNil(viewModel.errorMessage)
         XCTAssertEqual(viewModel.selectedDocumentIDs, [document.id])
@@ -527,7 +527,7 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.trashRoot.path))
     }
 
-    func testExportSelectedCopiesCompleteResourceAndKeepsSelection() throws {
+    func testExportSelectedCopiesCompleteResourceAndKeepsSelection() async throws {
         let fixture = try LibraryFixture()
         let created = try fixture.create(title: "Export from UI", kind: .template)
         try Data("attachment".utf8).write(
@@ -539,9 +539,9 @@ final class JingyanLibraryViewModelTests: XCTestCase {
             isDirectory: true
         )
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
 
-        let exported = viewModel.exportSelected(to: archive)
+        let exported = await viewModel.exportSelected(to: archive)
         try FileManager.default.createDirectory(at: extracted, withIntermediateDirectories: true)
         try ZipArchiveTool.extract(try XCTUnwrap(exported), to: extracted)
 
@@ -558,7 +558,7 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         )
     }
 
-    func testBatchSelectionExportsEverySelectedResource() throws {
+    func testBatchSelectionExportsEverySelectedResource() async throws {
         let fixture = try LibraryFixture()
         let jingyan = try fixture.create(title: "Selected jingyan", kind: .workflow)
         try fixture.createSkill(named: "selected-skill")
@@ -568,11 +568,11 @@ final class JingyanLibraryViewModelTests: XCTestCase {
             isDirectory: true
         )
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         let skill = try XCTUnwrap(viewModel.documents.first { $0.resourceType == .skill })
 
         viewModel.selectDocuments([jingyan.id, skill.id])
-        let exported = viewModel.exportSelected(to: archive)
+        let exported = await viewModel.exportSelected(to: archive)
         try FileManager.default.createDirectory(at: extracted, withIntermediateDirectories: true)
         try ZipArchiveTool.extract(try XCTUnwrap(exported), to: extracted)
 
@@ -595,13 +595,13 @@ final class JingyanLibraryViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.errorMessage)
     }
 
-    func testExplicitBatchSelectionCanToggleSelectAllClearAndFinish() throws {
+    func testExplicitBatchSelectionCanToggleSelectAllClearAndFinish() async throws {
         let fixture = try LibraryFixture()
         let first = try fixture.create(title: "First resource", kind: .workflow)
         let second = try fixture.create(title: "Second resource", kind: .solution)
         _ = try fixture.create(title: "Third resource", kind: .template)
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
 
         viewModel.selectDocument(first)
         viewModel.toggleDocumentSelection(second)
@@ -637,7 +637,8 @@ private final class LibraryFixture {
             isDirectory: true
         )
         home = temporary.appendingPathComponent("home", isDirectory: true)
-        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".jingyan/.library/.git"),
+                                                withIntermediateDirectories: true)
     }
 
     deinit {
@@ -672,7 +673,7 @@ private final class LibraryFixture {
         failureReasonConfidence: FailureReasonConfidence = .confirmed
     ) throws -> JingyanDocument {
         let packageName = title.lowercased().replacingOccurrences(of: " ", with: "-")
-        let root = home.appendingPathComponent(".jingyan", isDirectory: true)
+        let root = home.appendingPathComponent(".jingyan/.library", isDirectory: true)
         let package = root.appendingPathComponent(packageName, isDirectory: true)
         try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
         let failureMetadata = kind == .failure
@@ -698,7 +699,7 @@ private final class LibraryFixture {
     }
 
     func createSkill(named name: String) throws {
-        let root = home.appendingPathComponent(".jingyan", isDirectory: true)
+        let root = home.appendingPathComponent(".jingyan/.library", isDirectory: true)
         let package = root.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
         let contents = """

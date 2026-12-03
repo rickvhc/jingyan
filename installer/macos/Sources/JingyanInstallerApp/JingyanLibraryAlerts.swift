@@ -57,7 +57,7 @@ struct JingyanLibraryAlerts: ViewModifier {
         if let request = viewModel.pendingTrash {
             return .trash(request)
         }
-        return viewModel.errorMessage.map(JingyanLibraryAlert.failure)
+        return viewModel.localizedError(language: language, bundle: localizationBundle).map(JingyanLibraryAlert.failure)
     }
 
     func body(content: Content) -> some View {
@@ -67,7 +67,7 @@ struct JingyanLibraryAlerts: ViewModifier {
                 get: { alert != nil },
                 set: { presented in
                     if !presented {
-                        viewModel.cancelTrash()
+                        viewModel.dismissTrash()
                         viewModel.clearError()
                     }
                 }
@@ -84,7 +84,7 @@ struct JingyanLibraryAlerts: ViewModifier {
                 Button(role: .destructive) {
                     // Defer until the confirmation closes so a filesystem error can present its own alert.
                     Task { @MainActor in
-                        viewModel.confirmTrash(request)
+                        await viewModel.confirmTrash(request)
                     }
                 } label: {
                     Text(verbatim: language.localized("library.delete", bundle: localizationBundle))

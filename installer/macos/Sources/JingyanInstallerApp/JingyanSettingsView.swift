@@ -13,6 +13,7 @@ enum JingyanSettingsSectionListStyle {
 
 struct JingyanSettingsSectionList: View {
     @ObservedObject var navigation: JingyanManagerNavigation
+    @ObservedObject var updates: UpdateViewModel
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,6 +36,7 @@ struct JingyanSettingsSectionList: View {
                         JingyanSettingsSectionRow(
                             section: section,
                             selected: navigation.settingsSection == section,
+                            updateAvailable: section == .updates && updates.updateAvailable,
                             action: { navigation.settingsSection = section }
                         )
                     }
@@ -50,13 +52,21 @@ struct JingyanSettingsSectionList: View {
 private struct JingyanSettingsSectionRow: View {
     let section: JingyanSettingsSection
     let selected: Bool
+    let updateAvailable: Bool
     let action: () -> Void
 
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            Label(section.titleKey, systemImage: section.systemImage)
+            HStack {
+                Label(section.titleKey, systemImage: section.systemImage)
+                Spacer(minLength: 0)
+                Image(systemName: "circle.fill").font(.system(size: 7))
+                    .frame(width: 10).opacity(updateAvailable ? 1 : 0)
+                    .accessibilityLabel(Text("updates.found"))
+                    .accessibilityHidden(!updateAvailable)
+            }
                 .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
                 .padding(.horizontal, 10)
                 .background {
@@ -80,6 +90,8 @@ private struct JingyanSettingsSectionRow: View {
 
 struct JingyanSettingsDetailView: View {
     @ObservedObject var navigation: JingyanManagerNavigation
+    @ObservedObject var repositories: RepositoryViewModel
+    @ObservedObject var updates: UpdateViewModel
 
     var body: some View {
         Group {
@@ -98,6 +110,10 @@ struct JingyanSettingsDetailView: View {
                             )
                     }
                 }
+            case .repositories:
+                RepositorySettingsView(model: repositories)
+            case .updates:
+                UpdateSettingsView(model: updates)
             }
         }
         .background(JingyanSurfaceStyle.contentBackground)

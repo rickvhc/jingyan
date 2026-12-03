@@ -9,7 +9,7 @@ struct JingyanResourceRowInteraction: NSViewRepresentable {
     let selectAction: (NSEvent.ModifierFlags) -> Void
     let contextSelectionAction: () -> Void
     let exportAction: () -> Void
-    let trashAction: () -> Void
+    let trashAction: (() -> Void)?
 
     func makeNSView(context: Context) -> JingyanResourceRowEventView {
         JingyanResourceRowEventView()

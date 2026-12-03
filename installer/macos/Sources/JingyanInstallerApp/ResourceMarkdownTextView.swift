@@ -4,9 +4,10 @@ import SwiftUI
 struct ResourceMarkdownView: NSViewRepresentable {
     let markdown: String
     let title: String
+    var linksEnabled = true
 
     func makeNSView(context: Context) -> ResourceMarkdownScrollView {
-        ResourceMarkdownScrollView()
+        ResourceMarkdownScrollView(linksEnabled: linksEnabled)
     }
 
     func updateNSView(_ scrollView: ResourceMarkdownScrollView, context: Context) {
@@ -22,13 +23,15 @@ final class ResourceMarkdownScrollView: NSScrollView {
     }
 
     private let resourceTextView: NSTextView
+    private let linksEnabled: Bool
     private var currentMarkdown: String?
     private var currentTitle: String?
     private var contentRevision = 0
     private var appliedContentRevision = -1
     private var appliedViewportSize = NSSize(width: -1, height: -1)
 
-    init() {
+    init(linksEnabled: Bool = true) {
+        self.linksEnabled = linksEnabled
         let textStorage = NSTextStorage()
         let layoutManager = ResourceMarkdownLayoutManager()
         let textContainer = NSTextContainer(
@@ -54,6 +57,7 @@ final class ResourceMarkdownScrollView: NSScrollView {
         resourceTextView.isSelectable = true
         resourceTextView.isRichText = true
         resourceTextView.importsGraphics = false
+        if !linksEnabled { resourceTextView.isAutomaticLinkDetectionEnabled = false }
         resourceTextView.allowsUndo = false
         resourceTextView.usesFindPanel = true
         resourceTextView.isHorizontallyResizable = false
@@ -82,7 +86,8 @@ final class ResourceMarkdownScrollView: NSScrollView {
         resourceTextView.textStorage?.setAttributedString(
             ResourceMarkdownAttributedRenderer.document(
                 from: markdown,
-                title: title
+                title: title,
+                linksEnabled: linksEnabled
             )
         )
         resourceTextView.setSelectedRange(NSRange(location: 0, length: 0))
@@ -248,7 +253,7 @@ private extension NSAttributedString.Key {
 }
 
 enum ResourceMarkdownAttributedRenderer {
-    static func document(from markdown: String, title: String) -> NSAttributedString {
+    static func document(from markdown: String, title: String, linksEnabled: Bool = true) -> NSAttributedString {
         let blocks = ResourceMarkdownRenderer.displayBlocks(from: markdown, title: title)
         let result = NSMutableAttributedString()
 
@@ -262,6 +267,17 @@ enum ResourceMarkdownAttributedRenderer {
                 )
             }
             result.append(attributedBlock(block))
+        }
+        if !linksEnabled {
+            let range = NSRange(location: 0, length: result.length)
+            var linkRanges: [NSRange] = []
+            result.enumerateAttribute(.link, in: range) { value, linkRange, _ in
+                if value != nil { linkRanges.append(linkRange) }
+            }
+            for linkRange in linkRanges {
+                result.removeAttribute(.link, range: linkRange)
+                result.addAttribute(.foregroundColor, value: NSColor.labelColor, range: linkRange)
+            }
         }
         return result
     }

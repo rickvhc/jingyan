@@ -102,7 +102,7 @@ jingyan/
 
 ### 功能
 
-- 先搜索正确经验：默认从扁平的 `~/.jingyan/` 全局库取得路线，再叠加 `<project>/docs/jingyan/` 中更窄的项目约束。
+- 先搜索正确经验：先查个人库 `~/.jingyan/.library` 和待迁移的旧全局资源，再叠加 `<project>/docs/jingyan/` 的项目约束。日常检索不联网。
 - 找不到正确经验时才搜索 `kind: failure`，只用它排除已验证的失败路线，绝不照着执行。
 - 正确路线效果不满意时先由用户确认是否换方法；确认后再分析失败经验，并把当前被否定路线加入跳过清单。
 - 失败经验必须记录为什么失败及证据；原因拿不准时标明置信度并让用户判断。用户可以说“总结本次失败经验”或“总结这一轮失败经验”发起捕获。
@@ -133,7 +133,7 @@ python3 ~/.jingyan/jingyan/scripts/jingyan.py config reset-language
 
 对于新的 macOS 用户，推荐使用原生 **Jingyan** 应用。应用将安装引导和经验管理合并在一起，并且自包含：安装时不需要 Python、Git、网络连接、管理员密码、Plugin 或市场注册。系统要求为 macOS 13 或更高版本。
 
-1. 在本仓库页面打开 **Releases**，选择最新版本，展开 **Assets**，下载 `Jingyan-macOS-universal.dmg`。这是通用版，同时支持 Apple Silicon（`arm64`）和 Intel（`x86_64`）Mac。如果发布说明提供了 SHA-256 校验值，请进行比对。
+1. 在本仓库页面打开 **Releases**，选择最新稳定版本，展开 **Assets**，下载 `Jingyan-<版本号>-macOS-universal.dmg`（当前为 `Jingyan-0.2.0-macOS-universal.dmg`）。这是通用版，同时支持 Apple Silicon（`arm64`）和 Intel（`x86_64`）Mac。如果发布说明提供了 SHA-256 校验值，请进行比对。
 2. 打开 DMG，将 **Jingyan** 拖入 **Applications**。
 3. 打开 **Jingyan**。如果尚未为任何 Agent 安装，应用会显示安装引导。保留 **Codex** 选中；检测到的 Claude Code、WorkBuddy 和 CodeBuddy 安装也会被预选，可按需更改。
 4. 检查路径和状态，然后点击 **Install** 或 **Update**。该操作仅授权安装器处理列出的目标。替换前，发生变化的副本会被移动到带时间戳的备份目录。
@@ -141,7 +141,11 @@ python3 ~/.jingyan/jingyan/scripts/jingyan.py config reset-language
 
 应用始终先将仅包含运行时文件的 Skill 发布到 `~/.jingyan/jingyan`，再将完全相同的副本安装到所选的用户级 Agent 目录。它不会创建记录语言配置；Jingyan 会在第一次普通记录时询问，并默认使用英文。
 
-管理界面直接读取文件系统，以三栏方式显示全局资源库和 `.projects.json` 中已登记项目的经验与 Skill。左侧的“正确经验 / 失败经验 / Skill”分类由应用根据清单文件自动推导，不会写回资源；打开失败经验时会明确提示它只用于排除路线，并要求核对适用条件、失败原因和置信度。“设置”固定在侧栏底部，并分为“通用”和“安装配置”。通用设置可以在跟随系统、简体中文和 English 之间切换界面语言，切换立即生效并持久化，但不会修改 Agent 的经验记录语言。所有正文都以只读 Markdown 渲染，围栏代码块会根据语言标记进行语法高亮；资源按 `updated_at`、`created_at`、文件修改时间依次回退后从新到旧排列。
+管理界面直接读取文件系统，以三栏方式显示个人库、仍可读的旧全局资源和 `.projects.json` 中已登记项目的经验与 Skill。左侧的“正确经验 / 失败经验 / Skill”分类由应用根据清单文件自动推导，不会写回资源；打开失败经验时会明确提示它只用于排除路线，并要求核对适用条件、失败原因和置信度。“设置”固定在侧栏底部，包含“通用”“安装配置”“资源库”和“应用更新”。通用设置可以在跟随系统、简体中文和 English 之间切换界面语言，切换立即生效并持久化，但不会修改 Agent 的经验记录语言。所有正文都以只读 Markdown 渲染，围栏代码块会根据语言标记进行语法高亮；资源按 `updated_at`、`created_at`、文件修改时间依次回退后从新到旧排列。
+
+App 和 CLI 共用一个个人 Git 经验库 `~/.jingyan/.library`，直接使用该库的 `origin` 和现有 Git/SSH 认证。资源库设置可分别控制启动检查、自动更新和自动上传；远程地址变化会撤销原同意。查看别人的经验时输入 Git URL，可先预览再选择导入完整资源包，浏览缓存不会进入日常搜索，也不会把导入的 Skill 部署给智能体。App 内置双架构 Python；单独用 CLI 需要 Python 3.9+，资源库操作需要 Git。命令、权限和旧库迁移见 [资源库说明](references/repositories.md)。
+
+“应用更新”默认启用自动检查，每次启动最多检查一次且间隔至少 24 小时，通过公开 GitHub API 查询最新稳定发布；菜单“检查更新…”可以手动检查。发现更新只在侧栏“设置”显示提示，不会跳转或自动下载。网络、限流或无匹配文件会显示错误，不会误报为最新。仅选择版本号完全匹配的通用版 DMG；点击“下载 DMG”后写入“下载”目录，不覆盖已有文件，支持进度与取消。应用校验声明的大小和 GitHub 提供的 SHA-256 摘要（若缺失会明确提示），只允许受信任的 HTTPS 下载与重定向，保留 Gatekeeper 隔离属性。校验成功后可点击“打开已下载的 DMG”，手动拖入应用程序。不会自动替换或重启应用、更新 Skill 副本或同步资源库；HTTPS 和可用摘要不等于 Apple 公证或作者身份验证。
 
 导入入口始终选择一个 ZIP 文件，ZIP 根目录必须包含一个或多个完整的经验包或 Skill 包文件夹。同名资源会集中弹窗确认，只有选择“替换”才会替换整个包及附件；取消不修改原内容，替换失败会尝试恢复原包。确认后若文件发生变化，会重新提示。弹窗支持简体中文、英文及跟随系统语言。
 
@@ -158,12 +162,12 @@ python3 ~/.jingyan/jingyan/scripts/jingyan.py config reset-language
 终端备用流程会先将仅包含运行时文件的 Skill 发布到扁平的个人库，再从该已发布来源安装到 Agent：
 
 ```bash
-python3 scripts/jingyan.py install . \
+python3 scripts/jingyan.py deploy . \
   --agent custom \
   --target-root ~/.jingyan \
   --library-root ~/.jingyan
 
-python3 ~/.jingyan/jingyan/scripts/jingyan.py install \
+python3 ~/.jingyan/jingyan/scripts/jingyan.py deploy \
   ~/.jingyan/jingyan \
   --agent codex \
   --scope user \
@@ -185,13 +189,13 @@ python3 ~/.jingyan/jingyan/scripts/jingyan.py install \
 从已发布的 `~/.jingyan/jingyan` 源进行安装：
 
 ```bash
-python3 ~/.jingyan/jingyan/scripts/jingyan.py install \
+python3 ~/.jingyan/jingyan/scripts/jingyan.py deploy \
   ~/.jingyan/jingyan --agent claude-code --scope user
 
-python3 ~/.jingyan/jingyan/scripts/jingyan.py install \
+python3 ~/.jingyan/jingyan/scripts/jingyan.py deploy \
   ~/.jingyan/jingyan --agent workbuddy --scope user
 
-python3 ~/.jingyan/jingyan/scripts/jingyan.py install \
+python3 ~/.jingyan/jingyan/scripts/jingyan.py deploy \
   ~/.jingyan/jingyan --agent codebuddy --scope user
 ```
 
@@ -207,7 +211,7 @@ python3 ~/.jingyan/jingyan/scripts/jingyan.py install \
 对于其他兼容 Agent Skills 的宿主：
 
 ```bash
-python3 ~/.jingyan/jingyan/scripts/jingyan.py install \
+python3 ~/.jingyan/jingyan/scripts/jingyan.py deploy \
   ~/.jingyan/jingyan \
   --agent custom \
   --target-root /absolute/path/to/skills
@@ -228,10 +232,10 @@ bash installer/macos/scripts/build-app.sh
 bash installer/macos/scripts/build-dmg.sh
 ```
 
-产物为 `dist/Jingyan.app` 和 `dist/Jingyan-macOS-universal.dmg`。应用包含 `arm64` 和 `x86_64` 两种架构，打包 DMG 前会校验两者均存在。打包脚本固定使用以下临时签名命令，不读取 `SIGNING_IDENTITY`，不使用开发者证书，也不执行公证或上传：
+产物为 `dist/Jingyan.app` 和 `dist/Jingyan-0.2.0-macOS-universal.dmg`。DMG 文件名从应用的当前版本读取，不会自行升版。应用包含 `arm64` 和 `x86_64` 两种架构，打包 DMG 前会校验两者均存在。脚本先移除主程序调试符号中的本机构建路径，再逐一临时签名内嵌 Mach-O，最后签名外层 App。不读取 `SIGNING_IDENTITY`，不使用开发者证书，也不执行公证或上传。外层签名命令为：
 
 ```bash
-codesign --deep --force --sign - --timestamp=none "dist/Jingyan.app"
+codesign --force --sign - --timestamp=none "dist/Jingyan.app"
 ```
 
 `--timestamp=none` 明确禁用签名时间戳服务。打包检查会验证临时签名有效，且没有 Team ID 或开发者证书链。
@@ -242,13 +246,13 @@ codesign --deep --force --sign - --timestamp=none "dist/Jingyan.app"
 bash tools/check.sh
 ```
 
-构建后执行 `bash installer/macos/Tests/Packaging/test_app_bundle.sh` 验证应用包，使用 `shasum -a 256 dist/Jingyan-macOS-universal.dmg` 生成校验值。测试中的安装操作使用临时目录。
+构建后执行 `bash installer/macos/Tests/Packaging/test_app_bundle.sh` 验证应用包，使用 `shasum -a 256 dist/Jingyan-0.2.0-macOS-universal.dmg` 生成校验值。测试中的安装操作使用临时目录；更新测试使用模拟网络，不下载真实发布。
 
 贡献方式见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全问题报告见 [SECURITY.md](SECURITY.md)。
 
 ### 安全性
 
-安装前请检查每个 Skill 的清单、脚本、命令、网络行为和写入影响。安装或提升 Skill 不代表授权覆盖内容不同的已安装副本。Jingyan Skill 本身不会向智能体添加 Plugin、MCP 服务器、托管服务、身份验证流程或 Hook；macOS 管理界面只直接操作本机文件。
+安装前请检查每个 Skill 的清单、脚本、命令、网络行为和写入影响。安装或提升 Skill 不代表授权覆盖内容不同的已安装副本。Jingyan Skill 本身不会向智能体添加 Plugin、MCP 服务器、托管服务、身份验证流程或 Hook；macOS 管理界面直接操作本机文件，配置的远程资源库操作与应用更新功能会访问网络。
 
 ### 许可证
 
@@ -393,7 +397,7 @@ After installation, Jingyan appears only as a Skill in compatible agents. For Co
 
 ### What it does
 
-- Searches proven Jingyan entries first: the flat `~/.jingyan/` global library supplies the default route, and `<project>/docs/jingyan/` adds narrower project constraints.
+- Searches proven Jingyan entries first: the personal checkout `~/.jingyan/.library` and legacy global packages supply the default route, with narrower constraints from `<project>/docs/jingyan/`. Ordinary discovery stays offline.
 - Searches `kind: failure` only when no proven Jingyan entry matches, and uses it solely to exclude verified failed routes—never to execute them.
 - Asks for user confirmation before trying another method after an unsatisfactory correct route, then adds the rejected route to the exclusions.
 - Requires every failure to explain why it failed and preserve evidence. Uncertain causes keep explicit failure-reason confidence for the user to judge; “summarize this attempt's failures” starts capture.
@@ -424,7 +428,7 @@ An explicit request such as “record this one in Chinese” overrides the prefe
 
 The native **Jingyan** app is the recommended path for a new macOS user. It combines installation and Jingyan management in one self-contained app: installation needs no Python, Git, network connection, administrator password, Plugin, or marketplace registration. macOS 13 or later is required.
 
-1. On this repository's page, open **Releases**, choose the latest release, expand **Assets**, and download `Jingyan-macOS-universal.dmg`. This universal build supports both Apple Silicon (`arm64`) and Intel (`x86_64`) Macs. Compare its SHA-256 checksum with the value in that release's notes when one is published.
+1. On this repository's page, open **Releases**, choose the latest stable release, expand **Assets**, and download `Jingyan-<version>-macOS-universal.dmg` (currently `Jingyan-0.2.0-macOS-universal.dmg`). This universal build supports both Apple Silicon (`arm64`) and Intel (`x86_64`) Macs. Compare its SHA-256 checksum with the value in that release's notes when one is published.
 2. Open the DMG and drag **Jingyan** to **Applications**.
 3. Open **Jingyan**. If no Agent has Jingyan installed yet, the app shows installation onboarding. Leave **Codex** selected; detected Claude Code, WorkBuddy, and CodeBuddy installations are preselected and can be changed.
 4. Review the paths and status, then click **Install** or **Update**. That click authorizes only the listed targets. Changed copies are moved to timestamped backups before replacement.
@@ -432,7 +436,26 @@ The native **Jingyan** app is the recommended path for a new macOS user. It comb
 
 The app always publishes the runtime-only Skill to `~/.jingyan/jingyan` first, then installs identical copies into the selected user-level Agent directories. It does not create the record-language configuration; Jingyan asks on the first ordinary capture and defaults to English.
 
-The manager reads the file system directly and uses three columns for the global library and resources in projects registered by `.projects.json`. Its Proven Jingyan, Failed Jingyan, and Skills categories are derived from each manifest and never written back. Opening a failed route shows that it is exclusion evidence only and asks the reader to check its applicability, failure reason, and confidence. Settings stays pinned to the bottom of the sidebar and is divided into General and Installation Configuration. General can switch the interface among System, Simplified Chinese, and English immediately and persistently without changing the Agent capture language. Every body is rendered as read-only Markdown, fenced code blocks are syntax-highlighted from their language marker, and resources are sorted newest first using `updated_at`, then `created_at`, then file modification time.
+The manager reads the file system directly and uses three columns for the personal library, still-readable legacy global resources, and projects registered by `.projects.json`. Its Proven Jingyan, Failed Jingyan, and Skills categories are derived from each manifest and never written back. Opening a failed route shows that it is exclusion evidence only and asks the reader to check its applicability, failure reason, and confidence. Settings stays pinned to the bottom of the sidebar and contains General, Installation Configuration, Repositories, and App Updates. General can switch the interface among System, Simplified Chinese, and English immediately and persistently without changing the Agent capture language. Every body is rendered as read-only Markdown, fenced code blocks are syntax-highlighted from their language marker, and resources are sorted newest first using `updated_at`, then `created_at`, then file modification time.
+
+App and CLI share one personal Git checkout, `~/.jingyan/.library`, using its `origin` and existing
+Git or SSH authentication. Startup checks, automatic updates, and automatic uploads are independent.
+Changing the effective remote revokes previous consent. Browse an external Git URL, preview and import
+only selected complete packages; cached previews stay out of ordinary search, and importing a Skill
+does not deploy it to an Agent. The app bundles Python for both architectures; the standalone CLI
+requires Python 3.9+, and library operations require Git. See [library guidance](references/repositories.md)
+for exact commands, consent and legacy migration.
+
+App Updates checks automatically by default, once per launch and at most once every 24 hours, using
+the public GitHub latest-stable-release API. **Check for Updates…** in the app menu checks manually.
+An available update adds a Settings sidebar indicator without navigation or automatic download.
+Network, rate-limit, and missing-asset errors are not reported as up to date. Only the exact versioned
+universal DMG is selected. **Download DMG** saves to Downloads without overwriting existing files, with
+progress and cancellation. The app verifies declared size and GitHub's SHA-256 digest when available
+(otherwise it explicitly says no digest is provided), restricts downloads and redirects to trusted HTTPS
+hosts, and retains Gatekeeper quarantine metadata. After verification, choose **Open Downloaded DMG**
+and drag the app to Applications manually. There is no automatic app replacement or restart, Skill update,
+or repository sync. HTTPS and an available digest do not establish Apple notarization or author identity.
 
 Import always accepts one ZIP file whose root contains one or more complete Jingyan or Skill package folders. Same-named resources appear together in a confirmation dialog. Only **Replace** replaces entire packages and their attachments; cancellation leaves originals untouched, and failed replacement attempts restore the originals. Changes after confirmation require a fresh prompt. The dialog supports Simplified Chinese, English, and the system-language setting.
 
@@ -454,12 +477,12 @@ The first version has no uninstall or restore button. The result screen and `~/.
 The terminal fallback first publishes the runtime-only Skill to the flat personal library, then installs that published source into an Agent:
 
 ```bash
-python3 scripts/jingyan.py install . \
+python3 scripts/jingyan.py deploy . \
   --agent custom \
   --target-root ~/.jingyan \
   --library-root ~/.jingyan
 
-python3 ~/.jingyan/jingyan/scripts/jingyan.py install \
+python3 ~/.jingyan/jingyan/scripts/jingyan.py deploy \
   ~/.jingyan/jingyan \
   --agent codex \
   --scope user \
@@ -481,13 +504,13 @@ The root installer excludes repository-only files such as `README.md`, `docs/`, 
 Install from the published `~/.jingyan/jingyan` source:
 
 ```bash
-python3 ~/.jingyan/jingyan/scripts/jingyan.py install \
+python3 ~/.jingyan/jingyan/scripts/jingyan.py deploy \
   ~/.jingyan/jingyan --agent claude-code --scope user
 
-python3 ~/.jingyan/jingyan/scripts/jingyan.py install \
+python3 ~/.jingyan/jingyan/scripts/jingyan.py deploy \
   ~/.jingyan/jingyan --agent workbuddy --scope user
 
-python3 ~/.jingyan/jingyan/scripts/jingyan.py install \
+python3 ~/.jingyan/jingyan/scripts/jingyan.py deploy \
   ~/.jingyan/jingyan --agent codebuddy --scope user
 ```
 
@@ -503,7 +526,7 @@ The target roots are:
 For another Agent Skills-compatible host:
 
 ```bash
-python3 ~/.jingyan/jingyan/scripts/jingyan.py install \
+python3 ~/.jingyan/jingyan/scripts/jingyan.py deploy \
   ~/.jingyan/jingyan \
   --agent custom \
   --target-root /absolute/path/to/skills
@@ -526,13 +549,15 @@ bash installer/macos/scripts/build-app.sh
 bash installer/macos/scripts/build-dmg.sh
 ```
 
-The artifacts are `dist/Jingyan.app` and `dist/Jingyan-macOS-universal.dmg`. The app contains both
-`arm64` and `x86_64` architectures, which are verified before packaging the DMG. The build script uses this
-ad-hoc signing command. It ignores `SIGNING_IDENTITY`, uses no developer certificate, and performs
-no notarization or upload:
+The artifacts are `dist/Jingyan.app` and `dist/Jingyan-0.2.0-macOS-universal.dmg`. The DMG filename reads
+the current app version without bumping it. The app contains both
+`arm64` and `x86_64` architectures, which are verified before packaging the DMG. The build script removes
+local build paths from the main executable's debug symbols, ad-hoc signs each embedded Mach-O, and
+then signs the outer app. It ignores `SIGNING_IDENTITY`, uses no developer certificate, and performs
+no notarization or upload. The outer signing command is:
 
 ```bash
-codesign --deep --force --sign - --timestamp=none "dist/Jingyan.app"
+codesign --force --sign - --timestamp=none "dist/Jingyan.app"
 ```
 
 `--timestamp=none` explicitly disables the signing timestamp service. Packaging checks verify the
@@ -545,7 +570,8 @@ bash tools/check.sh
 ```
 
 After building, run `bash installer/macos/Tests/Packaging/test_app_bundle.sh` to verify the app bundle
-and `shasum -a 256 dist/Jingyan-macOS-universal.dmg` to produce its checksum. Installation tests use temporary
+and `shasum -a 256 dist/Jingyan-0.2.0-macOS-universal.dmg` to produce its checksum. Update tests use mock
+network responses without downloading real releases. Installation tests use temporary
 directories.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution instructions and [SECURITY.md](SECURITY.md)
@@ -553,7 +579,7 @@ for security reporting.
 
 ### Security
 
-Inspect every Skill's manifests, scripts, commands, network behavior, and write effects before installation. Installing or promoting a Skill does not authorize overwriting a different installed copy. The Jingyan Skill adds no Plugin, MCP server, hosted service, authentication flow, or hook to an agent; the macOS manager works directly with local files.
+Inspect every Skill's manifests, scripts, commands, network behavior, and write effects before installation. Installing or promoting a Skill does not authorize overwriting a different installed copy. The Jingyan Skill adds no Plugin, MCP server, hosted service, authentication flow, or hook to an agent; the macOS manager works directly with local files, while configured remote repository operations and app update features access the network.
 
 ### License
 

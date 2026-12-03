@@ -25,19 +25,23 @@ public struct JingyanSource: Identifiable, Hashable, Sendable {
     public let name: String
     public let root: URL
     public let available: Bool
+    public let repositoryID: String?
+    public var writable: Bool { kind == .project || repositoryID == "local" }
 
     init(
         id: String,
         kind: JingyanSourceKind,
         name: String,
         root: URL,
-        available: Bool
+        available: Bool,
+        repositoryID: String? = nil
     ) {
         self.id = id
         self.kind = kind
         self.name = name
         self.root = root
         self.available = available
+        self.repositoryID = repositoryID
     }
 }
 

@@ -16,6 +16,9 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 JINGYAN_SKILL_ROOT = REPOSITORY_ROOT
 JINGYAN_SCRIPT = JINGYAN_SKILL_ROOT / "scripts" / "jingyan.py"
 
+# Match the import path of the executable now that the runtime has focused sibling modules.
+sys.path.insert(0, str(JINGYAN_SCRIPT.parent))
+
 module_spec = importlib.util.spec_from_file_location("jingyan_runtime", JINGYAN_SCRIPT)
 if module_spec is None or module_spec.loader is None:
     raise RuntimeError(f"cannot load Jingyan runtime: {JINGYAN_SCRIPT}")
@@ -579,7 +582,15 @@ class SkillInstallationTests(unittest.TestCase):
                     "LICENSE",
                     "SKILL.md",
                     "agents/openai.yaml",
+                    "scripts/jingyan",
                     "scripts/jingyan.py",
+                    "scripts/jingyan_bridge.py",
+                    "scripts/jingyan_cli_library.py",
+                    "scripts/jingyan_library.py",
+                    "scripts/jingyan_library_browse.py",
+                    "scripts/jingyan_library_sync.py",
+                    "scripts/jingyan_repository_git.py",
+                    "references/repositories.md",
                 },
             )
 
@@ -1019,11 +1030,15 @@ class CliIntegrationTests(unittest.TestCase):
                             "kind": "jingyan",
                             "name": "python-conventions",
                             "path": str(jingyan.resolve()),
+                            "id": "global:python-conventions",
+                            "source_id": "global",
                         },
                         {
                             "kind": "skill",
                             "name": "reusable-workflow",
                             "path": str(skill.resolve()),
+                            "id": "global:reusable-workflow",
+                            "source_id": "global",
                         },
                     ],
                     "root": str(library.resolve()),
@@ -1088,6 +1103,12 @@ class CliIntegrationTests(unittest.TestCase):
             scripts = source / "scripts"
             scripts.mkdir()
             (scripts / "jingyan.py").write_bytes(JINGYAN_SCRIPT.read_bytes())
+            repository_helpers = (
+                "jingyan", "jingyan_bridge.py", "jingyan_cli_library.py", "jingyan_library.py",
+                "jingyan_library_browse.py", "jingyan_library_sync.py", "jingyan_repository_git.py",
+            )
+            for name in repository_helpers:
+                (scripts / name).write_bytes((JINGYAN_SCRIPT.parent / name).read_bytes())
             agents = source / "agents"
             agents.mkdir()
             (agents / "openai.yaml").write_text("interface: {}\n", encoding="utf-8")
@@ -1101,6 +1122,7 @@ class CliIntegrationTests(unittest.TestCase):
             completed = subprocess.run(
                 [
                     sys.executable,
+                    "-B",
                     str(scripts / "jingyan.py"),
                     "install",
                     str(source),
@@ -1112,6 +1134,7 @@ class CliIntegrationTests(unittest.TestCase):
                     str(root / "library"),
                 ],
                 text=True,
+                env=dict(os.environ, HOME=str(root / "home")),
                 capture_output=True,
                 check=False,
             )
@@ -1131,7 +1154,14 @@ class CliIntegrationTests(unittest.TestCase):
                     "LICENSE",
                     "SKILL.md",
                     "agents/openai.yaml",
+                    "scripts/jingyan",
                     "scripts/jingyan.py",
+                    "scripts/jingyan_bridge.py",
+                    "scripts/jingyan_cli_library.py",
+                    "scripts/jingyan_library.py",
+                    "scripts/jingyan_library_browse.py",
+                    "scripts/jingyan_library_sync.py",
+                    "scripts/jingyan_repository_git.py",
                 },
             )
             self.assertEqual((target / "LICENSE").read_text(encoding="utf-8"), license_contents)

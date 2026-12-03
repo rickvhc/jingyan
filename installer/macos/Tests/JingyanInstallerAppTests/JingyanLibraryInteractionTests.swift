@@ -99,7 +99,7 @@ final class JingyanLibraryInteractionTests: XCTestCase {
         }
     }
 
-    func testTrashConfirmationResourcesExistInEverySupportedLanguage() throws {
+    func testTrashConfirmationResourcesExistInEverySupportedLanguage() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         let bundle = try XCTUnwrap(Bundle(url: root.appendingPathComponent("Resources")))
@@ -111,10 +111,10 @@ final class JingyanLibraryInteractionTests: XCTestCase {
         }
     }
 
-    func testTrashConfirmationBoundsLongBatchPreviewsAndLocalizesRemainingCount() throws {
+    func testTrashConfirmationBoundsLongBatchPreviewsAndLocalizesRemainingCount() async throws {
         let fixture = try LibraryInteractionFixture()
         let viewModel = JingyanLibraryViewModel(home: fixture.home)
-        viewModel.refresh()
+        await viewModel.refresh()
         let document = try XCTUnwrap(viewModel.documents.first)
         let alert = JingyanLibraryAlert.trash(JingyanTrashRequest(
             documents: Array(repeating: document, count: 20)
@@ -216,7 +216,9 @@ private final class LibraryInteractionFixture {
         home = FileManager.default.temporaryDirectory.appendingPathComponent(
             "jingyan-library-interaction-\(UUID().uuidString)", isDirectory: true
         )
-        let package = home.appendingPathComponent(".jingyan/test-resource", isDirectory: true)
+        let package = home.appendingPathComponent(".jingyan/.library/test-resource", isDirectory: true)
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".jingyan/.library/.git"),
+                                                withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
         try Data("""
         ---
@@ -234,7 +236,7 @@ private final class LibraryInteractionFixture {
     }
 
     func addSkill() throws {
-        let package = home.appendingPathComponent(".jingyan/test-skill", isDirectory: true)
+        let package = home.appendingPathComponent(".jingyan/.library/test-skill", isDirectory: true)
         try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
         try Data("""
         ---

@@ -6,7 +6,8 @@ final class JingyanImportOverwriteTests: XCTestCase {
     func testImportReportsEveryConflictBeforeWritingAnyPackage() throws {
         let temporary = try TemporaryDirectory()
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first)
+        _ = try personalCheckout(in: temporary.url)
+        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first(where: \.writable))
         let incoming = temporary.url.appendingPathComponent("incoming")
         let packages = try ["first", "second", "new"].map { name in
             try makePackage(name: name, root: incoming, body: "incoming")
@@ -36,7 +37,8 @@ final class JingyanImportOverwriteTests: XCTestCase {
         for resourceType in [JingyanResourceType.jingyan, .skill] {
             let temporary = try TemporaryDirectory()
             let service = JingyanLibraryService()
-            let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first)
+            _ = try personalCheckout(in: temporary.url)
+            let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first(where: \.writable))
             let incoming = try makePackage(
                 name: "resource", root: temporary.url.appendingPathComponent("incoming"),
                 body: "incoming", resourceType: resourceType
@@ -61,7 +63,8 @@ final class JingyanImportOverwriteTests: XCTestCase {
     func testConfirmedArchiveReplacesMixedBatchAndPublishesNewPackage() throws {
         let temporary = try TemporaryDirectory()
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first)
+        _ = try personalCheckout(in: temporary.url)
+        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first(where: \.writable))
         let incomingRoot = temporary.url.appendingPathComponent("incoming")
         for (name, type) in [("jingyan", JingyanResourceType.jingyan), ("skill", .skill)] {
             _ = try makePackage(name: name, root: incomingRoot, body: "incoming", resourceType: type)
@@ -88,7 +91,8 @@ final class JingyanImportOverwriteTests: XCTestCase {
     func testNewConflictAfterConfirmationReportsFullConflictListWithoutMutation() throws {
         let temporary = try TemporaryDirectory()
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first)
+        _ = try personalCheckout(in: temporary.url)
+        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first(where: \.writable))
         let incomingRoot = temporary.url.appendingPathComponent("incoming")
         let packages = try ["first", "second"].map {
             try makePackage(name: $0, root: incomingRoot, body: "incoming")
@@ -109,7 +113,8 @@ final class JingyanImportOverwriteTests: XCTestCase {
     func testChangedExistingAttachmentInvalidatesApproval() throws {
         let temporary = try TemporaryDirectory()
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first)
+        _ = try personalCheckout(in: temporary.url)
+        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first(where: \.writable))
         let incoming = try makePackage(
             name: "resource", root: temporary.url.appendingPathComponent("incoming"), body: "incoming"
         )
@@ -128,7 +133,8 @@ final class JingyanImportOverwriteTests: XCTestCase {
     func testChangedIncomingAttachmentInvalidatesApproval() throws {
         let temporary = try TemporaryDirectory()
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first)
+        _ = try personalCheckout(in: temporary.url)
+        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first(where: \.writable))
         let incoming = try makePackage(
             name: "resource", root: temporary.url.appendingPathComponent("incoming"), body: "incoming"
         )
@@ -147,7 +153,8 @@ final class JingyanImportOverwriteTests: XCTestCase {
     func testIncomingFileBoundaryChangeInvalidatesApproval() throws {
         let temporary = try TemporaryDirectory()
         let service = JingyanLibraryService()
-        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first)
+        _ = try personalCheckout(in: temporary.url)
+        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first(where: \.writable))
         let incoming = try makePackage(
             name: "resource", root: temporary.url.appendingPathComponent("incoming"), body: "incoming"
         )
@@ -171,9 +178,12 @@ final class JingyanImportOverwriteTests: XCTestCase {
     func testApprovalCannotBeReusedForAnotherLibrary() throws {
         let temporary = try TemporaryDirectory()
         let service = JingyanLibraryService()
-        let firstSource = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first)
+        let otherHome = temporary.url.appendingPathComponent("other-home")
+        _ = try personalCheckout(in: temporary.url)
+        _ = try personalCheckout(in: otherHome)
+        let firstSource = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first(where: \.writable))
         let secondSource = try XCTUnwrap(
-            service.snapshot(home: temporary.url.appendingPathComponent("other-home")).sources.first
+            service.snapshot(home: otherHome).sources.first(where: \.writable)
         )
         let incoming = try makePackage(
             name: "resource", root: temporary.url.appendingPathComponent("incoming"), body: "incoming"
@@ -194,7 +204,8 @@ final class JingyanImportOverwriteTests: XCTestCase {
         for targetKind in ["directory", "file", "symlink"] {
             let temporary = try TemporaryDirectory()
             let service = JingyanLibraryService()
-            let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first)
+            _ = try personalCheckout(in: temporary.url)
+            let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first(where: \.writable))
             let incoming = try makePackage(
                 name: "resource", root: temporary.url.appendingPathComponent("incoming"), body: "incoming"
             )
@@ -234,7 +245,8 @@ final class JingyanImportOverwriteTests: XCTestCase {
     func testPublishFailureRestoresOriginalsAndRemovesNewPackages() throws {
         let temporary = try TemporaryDirectory()
         let service = serviceWithPublishFailure()
-        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first)
+        _ = try personalCheckout(in: temporary.url)
+        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first(where: \.writable))
         let incomingRoot = temporary.url.appendingPathComponent("incoming")
         let packages = try ["new", "first", "second"].map {
             try makePackage(name: $0, root: incomingRoot, body: "incoming")
@@ -263,7 +275,8 @@ final class JingyanImportOverwriteTests: XCTestCase {
     func testRollbackFailureKeepsOriginalBackupAndReportsRecoveryPath() throws {
         let temporary = try TemporaryDirectory()
         let service = serviceWithPublishFailure(failRestore: true)
-        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first)
+        _ = try personalCheckout(in: temporary.url)
+        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first(where: \.writable))
         let incomingRoot = temporary.url.appendingPathComponent("incoming")
         let packages = try ["first", "second"].map {
             try makePackage(name: $0, root: incomingRoot, body: "incoming")
@@ -284,7 +297,8 @@ final class JingyanImportOverwriteTests: XCTestCase {
         }
 
         let backupRoot = try XCTUnwrap(
-            FileManager.default.contentsOfDirectory(at: source.root, includingPropertiesForKeys: nil)
+            FileManager.default.contentsOfDirectory(at: source.root.deletingLastPathComponent(),
+                                                     includingPropertiesForKeys: nil)
                 .first { $0.lastPathComponent.hasPrefix(".jingyan-import-backup-") }
         )
         let recoveryPath = try XCTUnwrap(failureMessage.components(separatedBy: "Recovery copies remain at ").last)
@@ -313,7 +327,8 @@ final class JingyanImportOverwriteTests: XCTestCase {
                 }
             }
         )
-        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first)
+        _ = try personalCheckout(in: temporary.url)
+        let source = try XCTUnwrap(service.snapshot(home: temporary.url).sources.first(where: \.writable))
         let incomingRoot = temporary.url.appendingPathComponent("incoming")
         let packages = try ["first", "second", "new"].map {
             try makePackage(name: $0, root: incomingRoot, body: "incoming")
@@ -367,7 +382,7 @@ final class JingyanImportOverwriteTests: XCTestCase {
     }
 
     private func assertNoTransactionFolders(in root: URL) throws {
-        let children = try FileManager.default.contentsOfDirectory(atPath: root.path)
+        let children = try FileManager.default.contentsOfDirectory(atPath: root.deletingLastPathComponent().path)
         XCTAssertFalse(children.contains { $0.hasPrefix(".jingyan-import-") })
     }
 
